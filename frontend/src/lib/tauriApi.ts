@@ -6,6 +6,7 @@ import type {
   AppDetail,
   AppKind,
   AppSummary,
+  CategoryDirRow,
   CategoryShare,
   CleanCandidate,
   CollectionCandidate,
@@ -166,6 +167,9 @@ export function createTauriApi(): SpacelumeApi {
     },
     listManualCategoryTargets(): Promise<ManualCategoryTargets> {
       return tauriInvoke<ManualCategoryTargets>('list_manual_category_targets');
+    },
+    listManualCategoryChildren(path: string): Promise<CategoryDirRow[]> {
+      return tauriInvoke<CategoryDirRow[]>('list_manual_category_children', { path });
     },
     setManualCategory(scope: 'dir' | 'app', key: string, category: string): Promise<void> {
       return tauriInvoke<void>('set_manual_category', { scope, key, category });

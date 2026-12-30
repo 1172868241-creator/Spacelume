@@ -89,7 +89,7 @@ export function OverviewView({
                 <div className="card-sub">按已用空间 · 合计 {formatBytes(overview.used_bytes)}</div>
               </div>
               <div className="card-head-actions">
-                <button type="button" className="link" title="为一级、二级目录或应用手动指定分类" onClick={openManual}>
+                <button type="button" className="link" title="为一级至五级目录或应用手动指定分类" onClick={openManual}>
                   手动改分类
                 </button>
                 <button type="button" className="link" onClick={() => onNavigate('categories')}>

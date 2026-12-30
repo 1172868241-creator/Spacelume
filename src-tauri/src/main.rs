@@ -192,6 +192,7 @@ fn main() {
             commands::list_clean_candidates,
             commands::export_clean_list,
             commands::list_manual_category_targets,
+            commands::list_manual_category_children,
             commands::set_manual_category,
             commands::rescan,
             commands::show_main_window,

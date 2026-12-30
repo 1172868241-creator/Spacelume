@@ -1,12 +1,13 @@
 //! 手动改分类规则（`docs/scope.md` §4.11、`docs/design.md` §3.2、`docs/architecture.md` §5/§7）。
 //!
-//! - 规则保存「目录（一级或二级）→ 固定分类」或「应用 → 固定分类」；目标分类必须是
+//! - 规则保存「目录（盘符根下第 1 至第 5 级）→ 固定分类」或「应用 → 固定分类」；目标分类必须是
 //!   [`ASSIGNABLE_CATEGORIES`] 之一，`category` 为空即删除规则、恢复自动分类。
 //! - 只写入自有数据库（默认项目根下 `date\spacelume.db`）的 `category_rules` 辅助表：
 //!   不修改扫描决策、索引或任何用户文件，不移动/删除文件。
 //! - 读取时（`query::online_category_bytes` / `disk_categories`）在内存中把目录或应用命中的字节
-//!   改记到规则分类；规则优先级：二级目录 > 一级目录 > 应用 > 自动分类。
-//! - 目录规则只接受一级目录（`X:\a`）与二级目录（`X:\a\b`）；盘符根、三级及以上目录拒绝。
+//!   改记到规则分类；规则优先级：更深的目录规则 > 更浅的目录规则 > 应用 > 自动分类。
+//! - 目录规则只接受盘符根下第 1 至第 5 级目录（`X:\a` … `X:\a\b\c\d\e`）；
+//!   盘符根、盘符根下第 6 级及更深目录拒绝。
 //!   「照片」「视频」「音乐」「AI 模型」「数据文件」等固定分类对全部目录与应用生效。
 
 use std::collections::BTreeMap;
@@ -44,8 +45,11 @@ pub const SCOPE_APP: &str = "app";
 const MAX_PATH_CHARS: usize = 1024;
 /// 应用规则标识最大字符数（`trim()` 之后）。
 const MAX_APP_KEY_CHARS: usize = 200;
+/// 目录规则允许的最大层级（盘符根不算层级：`X:\a` 为第 1 级，`X:\a\b\c\d\e` 为第 5 级）。
+pub const MAX_DIR_DEPTH: usize = 5;
 
-/// 一级/二级目录行（`list_manual_category_targets` 的 `directories[]` 与 `children[]`）。
+/// 目录行（`list_manual_category_targets` 的 `directories[]` / `children[]` 与
+/// `list_manual_category_children` 的直接子目录列表）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(export))]
@@ -60,11 +64,12 @@ pub struct CategoryDirRow {
     pub files: u64,
     /// 自动分类（该目录下自然归属字节最多的固定分类）。
     pub auto_category: String,
-    /// 该目录自身的手动分类规则；未设置时不返回该字段。二级目录未设置而所属一级目录有规则时，
-    /// 前端按父级规则显示「跟随」提示；生效优先级为二级 > 一级 > 应用 > 自动。
+    /// 该目录自身的手动分类规则；未设置时不返回该字段。下级目录未设置而最近祖先目录有规则时，
+    /// 前端按最近祖先规则显示「跟随」提示；生效优先级为更深的目录规则 > 更浅的目录规则 > 应用 > 自动。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual: Option<String>,
-    /// 二级目录（仅一级目录行非空）。
+    /// 初始目标中一级目录行带二级目录；更深的子目录由 `list_manual_category_children` 按需返回
+    /// （懒加载行该字段为空数组）。
     #[serde(default)]
     pub children: Vec<CategoryDirRow>,
 }
@@ -92,10 +97,13 @@ pub struct CategoryAppRow {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(export))]
 pub struct ManualCategoryTargets {
-    /// 一级目录列表（每个一级目录带二级目录 `children`），按字节降序。
+    /// 一级目录列表（初始只带二级目录 `children`；更深目录按需通过 `list_manual_category_children`
+    /// 展开展示），按字节降序。
     pub directories: Vec<CategoryDirRow>,
     /// 应用列表，按字节降序。
     pub apps: Vec<CategoryAppRow>,
+    /// 当前全部目录规则条数（含第 3–5 级未随初始树返回的规则）。
+    pub manual_dir_count: u64,
 }
 
 /// 已保存的手动分类规则集合（规范化键 → 固定分类展示名）。
@@ -115,11 +123,6 @@ impl ManualRules {
             return None;
         }
         self.apps.get(&key).map(String::as_str)
-    }
-
-    /// 目录命中规则时返回分类。
-    pub(crate) fn dir_category(&self, path: &str) -> Option<&str> {
-        self.dirs.get(&normalized_dir_key(path)).map(String::as_str)
     }
 }
 
@@ -150,10 +153,31 @@ pub(crate) fn normalized_dir_key(path: &str) -> String {
         .to_lowercase()
 }
 
-/// 校验并规范化目录规则路径：必须为本机盘符绝对路径，且恰好是一级（`X:\a`）或
-/// 二级（`X:\a\b`）目录；拒绝盘符根、更深目录、控制字符、空段与 `.`/`..`。
+/// 规范化目录键的层级（盘符根不算层级：`g:\a` → 1，`g:\a\b` → 2）；非法键返回 0。
+pub(crate) fn dir_key_depth(key: &str) -> usize {
+    let bytes = key.as_bytes();
+    if bytes.len() < 4 || bytes[1] != b':' || bytes[2] != b'\\' {
+        return 0;
+    }
+    key[2..]
+        .split('\\')
+        .filter(|segment| !segment.is_empty())
+        .count()
+}
+
+/// 规范化目录键的直接父目录键（`g:\a\b` → `g:\a`）；一级目录或非法键返回 `None`。
+pub(crate) fn parent_dir_key(key: &str) -> Option<String> {
+    let idx = key.rfind('\\')?;
+    if idx <= 2 {
+        return None;
+    }
+    Some(key[..idx].to_owned())
+}
+
+/// 校验并规范化目录规则路径：必须为本机盘符绝对路径，且为盘符根下第 1 至第 5 级目录
+/// （`X:\a` … `X:\a\b\c\d\e`）；拒绝盘符根、更深目录、控制字符、空段与 `.`/`..`。
 /// 返回 `(规范化键, 显示路径)`。
-fn normalize_dir_rule_path(input: &str) -> Result<(String, String)> {
+pub(crate) fn normalize_dir_rule_path(input: &str) -> Result<(String, String)> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err(SpacelumeError::InvalidData("标注路径不能为空。".to_owned()));
@@ -179,10 +203,9 @@ fn normalize_dir_rule_path(input: &str) -> Result<(String, String)> {
     }
     let trimmed_end = unified.trim_end_matches('\\');
     if trimmed_end.len() <= 2 {
-        return Err(SpacelumeError::InvalidData(
-            "手动分类只支持一级或二级目录（如 G:\\data 或 G:\\data\\sub），不能是盘符根目录。"
-                .to_owned(),
-        ));
+        return Err(SpacelumeError::InvalidData(format!(
+            "手动分类只支持盘符根下第 1 至第 {MAX_DIR_DEPTH} 级目录（如 G:\\data 或 G:\\data\\sub），不能是盘符根目录。"
+        )));
     }
     // 前三字节必为 ASCII（盘符 + 冒号 + 反斜杠），第 4 字节起是目录部分。
     let tail = &trimmed_end[3..];
@@ -195,11 +218,10 @@ fn normalize_dir_rule_path(input: &str) -> Result<(String, String)> {
             "标注路径不能包含空目录段、`.` 或 `..`。".to_owned(),
         ));
     }
-    if segments.len() > 2 {
-        return Err(SpacelumeError::InvalidData(
-            "手动分类只支持一级或二级目录（如 G:\\data 或 G:\\data\\sub），不支持更深的目录。"
-                .to_owned(),
-        ));
+    if segments.len() > MAX_DIR_DEPTH {
+        return Err(SpacelumeError::InvalidData(format!(
+            "手动分类最多支持第 {MAX_DIR_DEPTH} 级目录（如 E:\\SteamLibrary\\steamapps\\common\\游戏），不支持更深的目录。"
+        )));
     }
     Ok((trimmed_end.to_lowercase(), trimmed_end.to_owned()))
 }
@@ -254,7 +276,7 @@ pub(crate) fn rules(store: &ReadStore) -> Result<ManualRules> {
 }
 
 /// 设置或清除一条手动分类规则：
-/// - `scope` 为 `"dir"`（目录一级/二级）或 `"app"`（应用标识）；
+/// - `scope` 为 `"dir"`（目录第 1 至第 5 级）或 `"app"`（应用标识）；
 /// - `category` 去空白后为空 = 删除规则、恢复自动分类；否则必须是 [`ASSIGNABLE_CATEGORIES`] 之一；
 /// - 只写自有数据库 `category_rules` 辅助表，`BEGIN IMMEDIATE` 事务内完成，失败回滚。
 pub fn set_manual_category(store: &Store, scope: &str, key: &str, category: &str) -> Result<()> {

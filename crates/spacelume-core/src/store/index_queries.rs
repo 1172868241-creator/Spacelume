@@ -696,6 +696,78 @@ pub fn category_dir_buckets(conn: &Connection, volume: &str) -> Result<Vec<Categ
     Ok(out)
 }
 
+/// 单卷指定父目录的直接子目录归属桶（当前 `head` 代）：`parent_key` 为规范化小写路径
+/// （如 `f:\games`）；父目录必须是第 1–4 级目录，子目录为第 2–5 级，按 `(节点, kind, owner)` 合并。
+/// 依赖 `by_directory` 的 `dir COLLATE NOCASE` 与 `by_parent`。
+pub fn category_dir_children_buckets(
+    conn: &Connection,
+    volume: &str,
+    parent_key: &str,
+) -> Result<Vec<CategoryDirBucket>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.depth,e.dir,d.kind,d.owner,coalesce(sum(r.bytes),0),coalesce(sum(r.files),0) \
+         FROM head h \
+         JOIN entry p ON p.g=h.g AND p.folder=1 AND p.depth BETWEEN 1 AND 4 \
+           AND p.dir = ?2 COLLATE NOCASE \
+         JOIN entry e ON e.g=p.g AND e.p=p.n AND e.folder=1 AND e.depth=p.depth+1 \
+         JOIN roll r ON r.g=e.g AND r.n=e.n JOIN decision d ON d.g=r.g AND d.t=r.t \
+         WHERE h.vol=?1 GROUP BY e.n,e.depth,e.dir,d.kind,d.owner",
+    )?;
+    let rows = stmt.query_map(params![volume, parent_key], |r| {
+        Ok(CategoryDirBucket {
+            depth: r.get(0)?,
+            path: r.get(1)?,
+            kind: r.get(2)?,
+            owner: r.get(3)?,
+            bytes: r.get(4)?,
+            files: r.get(5)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// 单卷指定目录规则路径的归属桶（当前 `head` 代）：只查第 1–5 级目录中命中
+/// `rule_keys`（规范化小写路径）的目录节点，按 `(节点, kind, owner)` 合并。
+/// 供目录规则差量覆盖使用，避免加载全盘所有层级目录。
+pub fn category_rule_dir_buckets(
+    conn: &Connection,
+    volume: &str,
+    rule_keys: &[String],
+) -> Result<Vec<CategoryDirBucket>> {
+    if rule_keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT e.depth,e.dir,d.kind,d.owner,coalesce(sum(r.bytes),0),coalesce(sum(r.files),0) \
+         FROM head h \
+         JOIN entry e ON e.g=h.g AND e.folder=1 AND e.depth BETWEEN 1 AND 5 \
+           AND e.dir = ?2 COLLATE NOCASE \
+         JOIN roll r ON r.g=e.g AND r.n=e.n JOIN decision d ON d.g=r.g AND d.t=r.t \
+         WHERE h.vol=?1 GROUP BY e.n,e.depth,e.dir,d.kind,d.owner",
+    )?;
+    let mut out = Vec::new();
+    for key in rule_keys {
+        let rows = stmt.query_map(params![volume, key], |r| {
+            Ok(CategoryDirBucket {
+                depth: r.get(0)?,
+                path: r.get(1)?,
+                kind: r.get(2)?,
+                owner: r.get(3)?,
+                bytes: r.get(4)?,
+                files: r.get(5)?,
+            })
+        })?;
+        for row in rows {
+            out.push(row?);
+        }
+    }
+    Ok(out)
+}
+
 /// 计费文件列表的排序方式（`list_files` 的 `sort`：size/mtime/path）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileSort {
@@ -866,6 +938,24 @@ impl ReadStore {
     /// 单卷一级/二级目录节点的归属桶只读汇总。
     pub fn category_dir_buckets(&self, volume: &str) -> Result<Vec<CategoryDirBucket>> {
         self.with_conn(|conn| category_dir_buckets(conn, volume))
+    }
+
+    /// 单卷指定父目录的直接子目录归属桶只读汇总（`parent_key` 为规范化小写路径）。
+    pub fn category_dir_children_buckets(
+        &self,
+        volume: &str,
+        parent_key: &str,
+    ) -> Result<Vec<CategoryDirBucket>> {
+        self.with_conn(|conn| category_dir_children_buckets(conn, volume, parent_key))
+    }
+
+    /// 单卷指定目录规则路径的归属桶只读汇总（第 1–5 级）。
+    pub fn category_rule_dir_buckets(
+        &self,
+        volume: &str,
+        rule_keys: &[String],
+    ) -> Result<Vec<CategoryDirBucket>> {
+        self.with_conn(|conn| category_rule_dir_buckets(conn, volume, rule_keys))
     }
 
     /// 跨卷归属位置的只读入口。

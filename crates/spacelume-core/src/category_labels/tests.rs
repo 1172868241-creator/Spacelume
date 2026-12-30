@@ -4,7 +4,8 @@ use super::*;
 use crate::classify::Kind;
 use crate::model::models::{Snapshot, Volume};
 use crate::query::{
-    get_disk_categories, get_overview, list_categories, list_manual_category_targets,
+    get_disk_categories, get_overview, list_categories, list_manual_category_children,
+    list_manual_category_targets,
 };
 use crate::store::Store;
 use crate::test_support::TempDir;
@@ -108,6 +109,26 @@ impl Fixture {
                     (1, 3, 2, 2, "Steam", 1, "F:\\Games\\Steam"),
                     (1, 4, 2, 2, "Other", 1, "F:\\Games\\Other"),
                     (1, 5, 1, 1, "Docs", 1, "F:\\Docs"),
+                    (1, 6, 3, 3, "steamapps", 1, "F:\\Games\\Steam\\steamapps"),
+                    (1, 7, 6, 4, "common", 1, "F:\\Games\\Steam\\steamapps\\common"),
+                    (
+                        1,
+                        8,
+                        7,
+                        5,
+                        "CS2",
+                        1,
+                        "F:\\Games\\Steam\\steamapps\\common\\CS2",
+                    ),
+                    (
+                        1,
+                        9,
+                        7,
+                        5,
+                        "Extra",
+                        1,
+                        "F:\\Games\\Steam\\steamapps\\common\\Extra",
+                    ),
                     (2, 1, 0, 0, "G:\\", 1, "G:\\"),
                     (2, 2, 1, 1, "Apps", 1, "G:\\Apps"),
                     (2, 4, 1, 1, "SteamLibrary", 1, "G:\\SteamLibrary"),
@@ -128,6 +149,10 @@ impl Fixture {
                     (1, 3, 101, 600, 3),
                     (1, 4, 103, 100, 1),
                     (1, 5, 102, 300, 2),
+                    (1, 6, 101, 600, 3),
+                    (1, 7, 101, 600, 3),
+                    (1, 8, 101, 400, 2),
+                    (1, 9, 101, 200, 1),
                     (2, 1, 201, 200, 2),
                     (2, 1, 202, 400, 4),
                     (2, 2, 201, 200, 2),
@@ -209,6 +234,7 @@ fn targets_expose_first_and_second_level_directories_and_apps() {
     );
 
     let targets = list_manual_category_targets(&read).expect("目标列表");
+    assert_eq!(targets.manual_dir_count, 0);
     let dirs: Vec<(&str, u64, u64, &str, Option<&str>)> = targets
         .directories
         .iter()
@@ -570,7 +596,7 @@ fn validation_rejects_unknown_scope_category_and_unsafe_paths() {
         "   ",
         "F:\\",
         "f:/",
-        "F:\\Games\\Steam\\CS2",
+        "F:\\Games\\Steam\\steamapps\\common\\CS2\\bin",
         "F:Games",
         "Games",
         "F:\\Games\\..\\Docs",
@@ -661,4 +687,218 @@ fn normalization_keeps_level_and_case_insensitive_keys() {
     assert_eq!(display, "Steam:730");
     assert_eq!(normalized_dir_key("G:\\Data\\"), "g:\\data");
     assert_eq!(normalized_dir_key("g:/data/"), "g:\\data");
+    let deep = "  F:/Games/Steam/steamapps/common/CS2/  ";
+    let (key5, display5) = normalize_dir_rule_path(deep).expect("合法五级目录");
+    assert_eq!(key5, "f:\\games\\steam\\steamapps\\common\\cs2");
+    assert_eq!(display5, "F:\\Games\\Steam\\steamapps\\common\\CS2");
+    assert_eq!(dir_key_depth(&key5), 5);
+    assert_eq!(
+        parent_dir_key(&key5).as_deref(),
+        Some("f:\\games\\steam\\steamapps\\common")
+    );
+    assert_eq!(parent_dir_key("f:\\games").as_deref(), None);
+    let too_deep = "F:\\Games\\Steam\\steamapps\\common\\CS2\\bin";
+    let err = normalize_dir_rule_path(too_deep).expect_err("第六级目录应拒绝");
+    assert!(matches!(err, SpacelumeError::InvalidData(_)), "{err}");
+    assert!(err.to_string().contains("最多支持第 5 级"), "{err}");
+}
+
+#[test]
+fn deep_directory_rules_and_lazy_children_work_to_level_five() {
+    let fx = Fixture::new("deep");
+    let store = fx.store();
+    let read = fx.read();
+
+    // 初始目标仍只带一级/二级；更深目录按需取直接子目录。
+    let targets = list_manual_category_targets(&read).expect("初始目标");
+    assert_eq!(targets.manual_dir_count, 0);
+    let games = targets
+        .directories
+        .iter()
+        .find(|row| row.path == "F:\\Games")
+        .expect("F:\\Games");
+    assert!(games.children.iter().all(|child| child.children.is_empty()));
+
+    let level2_rows = list_manual_category_children(&read, "F:\\Games").expect("展开第 2 级");
+    let level2: Vec<(&str, u64, &str)> = level2_rows
+        .iter()
+        .map(|r| (r.path.as_str(), r.bytes, r.auto_category.as_str()))
+        .collect();
+    assert_eq!(
+        level2,
+        vec![
+            ("F:\\Games\\Steam", 600, "游戏"),
+            ("F:\\Games\\Other", 100, "游戏")
+        ]
+    );
+
+    let level3 = list_manual_category_children(&read, "F:\\Games\\Steam").expect("展开第 3 级");
+    assert_eq!(level3.len(), 1);
+    assert_eq!(level3[0].path, "F:\\Games\\Steam\\steamapps");
+    assert_eq!(level3[0].bytes, 600);
+    assert_eq!(level3[0].files, 3);
+    assert!(level3[0].children.is_empty());
+
+    // 大小写/正斜杠写法仍能命中原目录。
+    let level4 =
+        list_manual_category_children(&read, "f:/games/steam/steamapps").expect("展开第 4 级");
+    assert_eq!(level4.len(), 1);
+    assert_eq!(level4[0].path, "F:\\Games\\Steam\\steamapps\\common");
+    assert_eq!(level4[0].bytes, 600);
+
+    let level5 = list_manual_category_children(&read, "F:\\Games\\Steam\\steamapps\\common")
+        .expect("展开第 5 级");
+    let level5_rows: Vec<(&str, u64, u64, &str, Option<&str>)> = level5
+        .iter()
+        .map(|r| {
+            (
+                r.path.as_str(),
+                r.bytes,
+                r.files,
+                r.auto_category.as_str(),
+                r.manual.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        level5_rows,
+        vec![
+            (
+                "F:\\Games\\Steam\\steamapps\\common\\CS2",
+                400,
+                2,
+                "游戏",
+                None
+            ),
+            (
+                "F:\\Games\\Steam\\steamapps\\common\\Extra",
+                200,
+                1,
+                "游戏",
+                None
+            ),
+        ]
+    );
+    assert!(
+        list_manual_category_children(&read, "F:\\Games\\Steam\\steamapps\\common\\CS2")
+            .expect_err("第 5 级不能继续展开")
+            .to_string()
+            .contains("第 5 级")
+    );
+    assert!(
+        list_manual_category_children(&read, "F:\\Docs")
+            .expect("无子目录")
+            .is_empty()
+    );
+    assert!(list_manual_category_children(&read, "F:\\Games\\..").is_err());
+    drop(read);
+
+    // 第 4 级规则：common 下 600 从游戏改记音乐。
+    set_manual_category(&store, "dir", "F:\\Games\\Steam\\steamapps\\common", "音乐")
+        .expect("第 4 级规则");
+    let read = fx.read();
+    let overview = get_overview(&read).expect("总览");
+    assert_eq!(category_bytes(&overview, "音乐"), 600);
+    assert_eq!(category_bytes(&overview, "游戏"), 500);
+    assert_eq!(category_bytes(&overview, "文档"), 300);
+    let targets = list_manual_category_targets(&read).expect("目标");
+    assert_eq!(targets.manual_dir_count, 1);
+    let common_rows = list_manual_category_children(&read, "F:\\Games\\Steam\\steamapps\\common")
+        .expect("common 子目录");
+    assert!(common_rows.iter().all(|row| row.manual.is_none()));
+    drop(read);
+
+    // 第 5 级规则：CS2 400 从最近祖先（第 4 级音乐）再挪到照片，Extra 仍跟随音乐。
+    set_manual_category(
+        &store,
+        "dir",
+        "F:\\Games\\Steam\\steamapps\\common\\CS2",
+        "照片",
+    )
+    .expect("第 5 级规则");
+    let read = fx.read();
+    let overview = get_overview(&read).expect("总览");
+    assert_eq!(category_bytes(&overview, "照片"), 400);
+    assert_eq!(category_bytes(&overview, "音乐"), 200);
+    assert_eq!(category_bytes(&overview, "游戏"), 500);
+    assert_eq!(category_bytes(&overview, "文档"), 300);
+    let targets = list_manual_category_targets(&read).expect("目标");
+    assert_eq!(targets.manual_dir_count, 2);
+    let common_rows = list_manual_category_children(&read, "F:\\Games\\Steam\\steamapps\\common")
+        .expect("common 子目录");
+    assert_eq!(
+        common_rows
+            .iter()
+            .find(|row| row.path.ends_with("\\CS2"))
+            .and_then(|row| row.manual.as_deref()),
+        Some("照片")
+    );
+    assert_eq!(
+        common_rows
+            .iter()
+            .find(|row| row.path.ends_with("\\Extra"))
+            .and_then(|row| row.manual.as_deref()),
+        None
+    );
+    drop(read);
+
+    // 清除深层规则回到自动；若只有第 1 级规则，第 5 级规则可从跨级祖先（第 1 级）正确挪出。
+    set_manual_category(&store, "dir", "F:\\Games\\Steam\\steamapps\\common", "")
+        .expect("清除第 4 级");
+    set_manual_category(
+        &store,
+        "dir",
+        "F:\\Games\\Steam\\steamapps\\common\\CS2",
+        "",
+    )
+    .expect("清除第 5 级");
+    let read = fx.read();
+    let overview = get_overview(&read).expect("总览");
+    assert_eq!(category_bytes(&overview, "照片"), 0);
+    assert_eq!(category_bytes(&overview, "音乐"), 0);
+    assert_eq!(category_bytes(&overview, "游戏"), 1100);
+    drop(read);
+
+    set_manual_category(&store, "dir", "F:\\Games", "项目").expect("第 1 级规则");
+    set_manual_category(
+        &store,
+        "dir",
+        "F:\\Games\\Steam\\steamapps\\common\\CS2",
+        "照片",
+    )
+    .expect("第 5 级规则");
+    let read = fx.read();
+    let overview = get_overview(&read).expect("总览");
+    assert_eq!(category_bytes(&overview, "项目"), 300);
+    assert_eq!(category_bytes(&overview, "照片"), 400);
+    assert_eq!(category_bytes(&overview, "游戏"), 400);
+    assert_eq!(category_bytes(&overview, "文档"), 300);
+    assert_eq!(category_bytes(&overview, "应用"), 200);
+    assert_eq!(
+        list_manual_category_targets(&read)
+            .expect("目标")
+            .manual_dir_count,
+        2
+    );
+    drop(read);
+
+    set_manual_category(&store, "dir", "F:\\Games", "").expect("清除第 1 级");
+    set_manual_category(
+        &store,
+        "dir",
+        "F:\\Games\\Steam\\steamapps\\common\\CS2",
+        "",
+    )
+    .expect("清除第 5 级");
+    let read = fx.read();
+    let overview = get_overview(&read).expect("总览");
+    assert_eq!(category_bytes(&overview, "游戏"), 1100);
+    assert_eq!(category_bytes(&overview, "项目"), 0);
+    assert_eq!(category_bytes(&overview, "照片"), 0);
+    assert_eq!(
+        list_manual_category_targets(&read)
+            .expect("目标")
+            .manual_dir_count,
+        0
+    );
 }

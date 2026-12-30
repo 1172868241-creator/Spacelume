@@ -6,6 +6,7 @@ import type {
   AppDetail,
   AppKind,
   AppSummary,
+  CategoryDirRow,
   CategoryShare,
   ManualCategoryTargets,
   CleanCandidate,
@@ -70,12 +71,17 @@ export interface SpacelumeApi {
    */
   showMainWindow?(): Promise<void>;
   /**
-   * 手动改分类面板的目标数据：在线已索引卷的一级/二级目录（含字节、自动分类、手动规则）
-   * 与应用（含字节、自动分类、手动规则）。只读。
+   * 手动改分类面板的初始目标数据：在线已索引卷的一级/二级目录（含字节、自动分类、手动规则）、
+   * 全部目录规则条数与应用（含字节、自动分类、手动规则）。只读。
    */
   listManualCategoryTargets(): Promise<ManualCategoryTargets>;
   /**
-   * 设置或清除一条手动改分类规则：`scope` 为 `'dir'`（一级/二级目录路径）或 `'app'`（应用标识）；
+   * 按需展开目录树：返回指定目录（盘符根下第 1–4 级）的直接子目录行（第 2–5 级）；
+   * 第 5 级目录不可继续展开。只读；未实现时对话框只展示初始一、二级目录。
+   */
+  listManualCategoryChildren?(path: string): Promise<CategoryDirRow[]>;
+  /**
+   * 设置或清除一条手动改分类规则：`scope` 为 `'dir'`（第 1–5 级目录路径）或 `'app'`（应用标识）；
    * `category` 为空串 = 删除规则恢复自动分类。只写自有数据库 `category_rules`；
    * 成功后总览/分类/磁盘占比按新分类统计；失败 reject 中文错误。
    */

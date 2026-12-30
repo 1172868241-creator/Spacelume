@@ -24,13 +24,18 @@ function rowOf(dialog: HTMLElement, path: string): HTMLElement {
   return row;
 }
 
+async function demoChildren(demo: SpacelumeApi, path: string) {
+  if (demo.listManualCategoryChildren === undefined) throw new Error('演示 API 缺少目录懒加载');
+  return demo.listManualCategoryChildren(path);
+}
+
 describe('手动改分类对话框', () => {
   it('目录页签展示一级/二级目录与 12 个可选分类，可展开收起与筛选', async () => {
     const { onClose } = renderDialog(createDemoApi());
     const dialog = await openDialog();
 
     expect(within(dialog).getByRole('heading', { name: /一级目录/ }).textContent).toContain(
-      '一级目录（最多下钻到二级目录）',
+      '一级目录（最多下钻到五级目录）',
     );
     for (const path of ['G:\\data', 'F:\\Games', 'E:\\Comfy-Desktop', 'C:\\ProgramData', 'E:\\Photos']) {
       expect(within(dialog).getByText(path)).toBeTruthy();
@@ -312,6 +317,163 @@ describe('手动改分类对话框', () => {
     expect(within(dialog).getByText('F:\\Games')).toBeTruthy();
     expect(showToast).not.toHaveBeenCalled();
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('深层目录按需展开到第 5 级：懒加载、缓存、规则保存与恢复、跟随最近祖先', async () => {
+    const demo = createDemoApi();
+    const listManualCategoryChildren = vi.fn((path: string) => demoChildren(demo, path));
+    const setManualCategory = vi.fn((scope: 'dir' | 'app', key: string, category: string): Promise<void> =>
+      demo.setManualCategory(scope, key, category),
+    );
+    const api: SpacelumeApi = { ...demo, listManualCategoryChildren, setManualCategory };
+    const { showToast, onChanged } = renderDialog(api);
+    const dialog = await openDialog();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开二级目录 F:\\Games' }));
+    expect(within(dialog).getByText('F:\\Games\\Steam')).toBeTruthy();
+    expect(within(dialog).getByText('F:\\Games\\Other')).toBeTruthy();
+    // 三级目录初始不加载，未加载前展开按钮先按需显示。
+    expect(within(dialog).queryByText('F:\\Games\\Steam\\steamapps')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: '展开三级目录 F:\\Games\\Other' })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开三级目录 F:\\Games\\Steam' }));
+    await within(dialog).findByText('F:\\Games\\Steam\\steamapps');
+    expect(within(dialog).getByText('F:\\Games\\Steam\\downloading')).toBeTruthy();
+    expect(listManualCategoryChildren).toHaveBeenCalledWith('F:\\Games\\Steam');
+    expect(listManualCategoryChildren).toHaveBeenCalledTimes(1);
+    expect(within(dialog).queryByText('F:\\Games\\Steam\\steamapps\\common')).toBeNull();
+
+    // 收起再展开走缓存，不重复请求。
+    fireEvent.click(within(dialog).getByRole('button', { name: '收起三级目录 F:\\Games\\Steam' }));
+    expect(within(dialog).queryByText('F:\\Games\\Steam\\steamapps')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开三级目录 F:\\Games\\Steam' }));
+    expect(within(dialog).getByText('F:\\Games\\Steam\\steamapps')).toBeTruthy();
+    expect(listManualCategoryChildren).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开四级目录 F:\\Games\\Steam\\steamapps' }));
+    await within(dialog).findByText('F:\\Games\\Steam\\steamapps\\common');
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开五级目录 F:\\Games\\Steam\\steamapps\\common' }));
+    await within(dialog).findByText('F:\\Games\\Steam\\steamapps\\common\\CS2');
+    expect(within(dialog).getByText('F:\\Games\\Steam\\steamapps\\common\\ExtraDemo')).toBeTruthy();
+    // 第 5 级目录不能再往下展开。
+    const cs2Row = rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\CS2');
+    expect(within(cs2Row).queryByRole('button')).toBeNull();
+    expect(within(cs2Row).getByRole('combobox')).toBeTruthy();
+
+    // 第 4 级目录设为「音乐」：第 5 级未单独设置的行显示跟随四级目录。
+    fireEvent.change(within(dialog).getByRole('combobox', { name: '目录分类 F:\\Games\\Steam\\steamapps\\common' }), {
+      target: { value: '音乐' },
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(setManualCategory).toHaveBeenLastCalledWith('dir', 'F:\\Games\\Steam\\steamapps\\common', '音乐');
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole<HTMLSelectElement>('combobox', {
+          name: '目录分类 F:\\Games\\Steam\\steamapps\\common',
+        }).value,
+      ).toBe('音乐'),
+    );
+    expect(rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\CS2').textContent).toContain(
+      '跟随四级目录手动分类「音乐」',
+    );
+    expect(rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\ExtraDemo').textContent).toContain(
+      '跟随四级目录手动分类「音乐」',
+    );
+    expect(within(dialog).getByText('已手动改分类 1 项')).toBeTruthy();
+
+    // 第 5 级目录单独设为「项目」：后代规则优先，另一游戏仍跟随第 4 级。
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: '目录分类 F:\\Games\\Steam\\steamapps\\common\\CS2' }),
+      { target: { value: '项目' } },
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(setManualCategory).toHaveBeenLastCalledWith('dir', 'F:\\Games\\Steam\\steamapps\\common\\CS2', '项目');
+    expect(showToast).toHaveBeenLastCalledWith('已归入「项目」');
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole<HTMLSelectElement>('combobox', {
+          name: '目录分类 F:\\Games\\Steam\\steamapps\\common\\CS2',
+        }).value,
+      ).toBe('项目'),
+    );
+    expect(rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\CS2').textContent).toContain('已手动改为「项目」');
+    expect(rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\ExtraDemo').textContent).toContain(
+      '跟随四级目录手动分类「音乐」',
+    );
+    expect(within(dialog).getByText('已手动改分类 2 项')).toBeTruthy();
+
+    // 筛选只匹配已加载层级：保留祖先链，隐藏不匹配的兄弟行。
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '筛选目录' }), { target: { value: 'CS2' } });
+    await waitFor(() => expect(within(dialog).queryByText('G:\\data')).toBeNull());
+    expect(within(dialog).getByText('F:\\Games\\Steam\\steamapps\\common\\CS2')).toBeTruthy();
+    expect(within(dialog).queryByText('F:\\Games\\Steam\\steamapps\\common\\ExtraDemo')).toBeNull();
+    expect(within(dialog).queryByText('F:\\Games\\Steam\\downloading')).toBeNull();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '筛选目录' }), { target: { value: '' } });
+    expect(within(dialog).getByText('F:\\Games\\Steam\\downloading')).toBeTruthy();
+
+    // 恢复第 5 级：回到跟随四级目录，再恢复第 4 级：全部回到自动。
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复目录 F:\\Games\\Steam\\steamapps\\common\\CS2' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
+    expect(setManualCategory).toHaveBeenLastCalledWith('dir', 'F:\\Games\\Steam\\steamapps\\common\\CS2', '');
+    await waitFor(() =>
+      expect(rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\CS2').textContent).toContain(
+        '跟随四级目录手动分类「音乐」',
+      ),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复目录 F:\\Games\\Steam\\steamapps\\common' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(4));
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole<HTMLSelectElement>('combobox', {
+          name: '目录分类 F:\\Games\\Steam\\steamapps\\common',
+        }).value,
+      ).toBe(''),
+    );
+    expect(rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\CS2').textContent).not.toContain('跟随');
+    expect(rowOf(dialog, 'F:\\Games\\Steam\\steamapps\\common\\ExtraDemo').textContent).not.toContain('跟随');
+    expect(within(dialog).getByText('已手动改分类 0 项')).toBeTruthy();
+    // 保存刷新后仍保持展开的深层目录。
+    expect(within(dialog).getByText('F:\\Games\\Steam\\steamapps\\common\\CS2')).toBeTruthy();
+
+    // 展开后确认没有子目录：不保留无意义的展开按钮，并提示没有更深目录。
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开三级目录 F:\\Games\\Other' }));
+    await within(dialog).findByText('没有更深目录');
+    expect(within(dialog).queryByRole('button', { name: '展开三级目录 F:\\Games\\Other' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '收起三级目录 F:\\Games\\Other' })).toBeNull();
+  });
+
+  it('懒加载失败：在对话框内提示错误并收起该行，可重试', async () => {
+    const demo = createDemoApi();
+    let fail = true;
+    const listManualCategoryChildren = vi.fn(async (path: string) => {
+      if (fail) throw new Error('目录读取失败');
+      return demoChildren(demo, path);
+    });
+    const api: SpacelumeApi = { ...demo, listManualCategoryChildren };
+    renderDialog(api);
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开二级目录 F:\\Games' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开三级目录 F:\\Games\\Steam' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('目录读取失败');
+    expect(within(dialog).queryByText('F:\\Games\\Steam\\steamapps')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: '展开三级目录 F:\\Games\\Steam' })).toBeTruthy();
+
+    fail = false;
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开三级目录 F:\\Games\\Steam' }));
+    await within(dialog).findByText('F:\\Games\\Steam\\steamapps');
+    expect(listManualCategoryChildren).toHaveBeenCalledTimes(2);
+  });
+
+  it('接口未提供懒加载时仍可展开初始二级目录，不显示更深展开按钮', async () => {
+    const demo = createDemoApi();
+    const api: SpacelumeApi = { ...demo, listManualCategoryChildren: undefined };
+    renderDialog(api);
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: '展开二级目录 F:\\Games' }));
+    expect(within(dialog).getByText('F:\\Games\\Steam')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: '展开三级目录 F:\\Games\\Steam' })).toBeNull();
+    expect(within(dialog).getByRole('combobox', { name: '目录分类 F:\\Games\\Steam' })).toBeTruthy();
   });
 });
 

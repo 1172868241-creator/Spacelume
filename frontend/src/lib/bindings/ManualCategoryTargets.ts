@@ -7,10 +7,15 @@ import type { CategoryDirRow } from "./CategoryDirRow";
  */
 export type ManualCategoryTargets = { 
 /**
- * 一级目录列表（每个一级目录带二级目录 `children`），按字节降序。
+ * 一级目录列表（初始只带二级目录 `children`；更深目录按需通过 `list_manual_category_children`
+ * 展开展示），按字节降序。
  */
 directories: Array<CategoryDirRow>, 
 /**
  * 应用列表，按字节降序。
  */
-apps: Array<CategoryAppRow>, };
+apps: Array<CategoryAppRow>, 
+/**
+ * 当前全部目录规则条数（含第 3–5 级未随初始树返回的规则）。
+ */
+manual_dir_count: number, };

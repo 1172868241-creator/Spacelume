@@ -348,7 +348,8 @@ pub fn list_clean_candidates(
 
 // ---------------------------------------------------------------------------- 手动改分类
 
-/// 列出手动改分类的目标：在线已索引卷的一级/二级目录（含字节、自动分类、二级子目录）与应用。
+/// 列出手动改分类的目标：在线已索引卷的一级/二级目录（含字节、自动分类、二级子目录）、
+/// 全部目录规则条数与应用。
 #[tauri::command(async)]
 pub fn list_manual_category_targets(
     state: State<'_, BackendState>,
@@ -359,7 +360,19 @@ pub fn list_manual_category_targets(
     )
 }
 
-/// 设置或清除一条手动改分类规则：`scope` 为 `"dir"`（一级/二级目录路径）或 `"app"`（应用标识）；
+/// 按需展开目录树：返回指定目录（盘符根下第 1–4 级）的直接子目录行（第 2–5 级）；
+/// 第 5 级目录不可继续展开。
+#[tauri::command(async)]
+pub fn list_manual_category_children(
+    state: State<'_, BackendState>,
+    path: String,
+) -> Result<Vec<spacelume_core::category_labels::CategoryDirRow>, String> {
+    backend::with_read_store(state.database_path()?, |store| {
+        spacelume_core::query::list_manual_category_children(store, &path)
+    })
+}
+
+/// 设置或清除一条手动改分类规则：`scope` 为 `"dir"`（第 1–5 级目录路径）或 `"app"`（应用标识）；
 /// `category` 为空/空白 = 删除规则、恢复自动分类；只写自有 DB `category_rules`。
 #[tauri::command(async)]
 pub fn set_manual_category(
