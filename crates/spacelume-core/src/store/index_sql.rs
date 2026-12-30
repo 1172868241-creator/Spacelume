@@ -5,11 +5,12 @@
 //! - [`initialize_schema`] 用于新库，一次性建全 `scan`/`head`/`dirty`/`entry`/`decision`/`roll`、
 //!   `meta`/`preferences`/`review_log`、`skipped`/`markers`/`by_directory`/`by_level`/`by_owner`、
 //!   `by_parent`/`by_identity`/`by_platform`/`by_search_size`，以及 `package_root`/`by_large`/
-//!   `by_size`/`by_empty_charge`、`publication`、合集辅助表 `collections`/`members` 与人工关联
-//!   规则表 `link_choices`（含 `by_link_end`）；`by_reference_doc` 是反向引用扫描用的部分索引，
+//!   `by_size`/`by_empty_charge`、`publication`、合集辅助表 `collections`/`members`、
+//!   人工关联规则表 `link_choices`（含 `by_link_end`）、手动改分类规则表 `category_rules`
+//!   与空间占用历史辅助表 `space_history`/`space_history_dim`；`by_reference_doc` 是反向引用扫描用的部分索引，
 //!   只收录可能是结构化引用文档的文件行（`package.json` 或受支持的扩展名）；
-//!   [`ensure_schema_objects`] 用于既有库，只补齐 `IF NOT EXISTS` 的索引/辅助表（含合集表与
-//!   人工关联规则表）。
+//!   [`ensure_schema_objects`] 用于既有库，只补齐 `IF NOT EXISTS` 的索引/辅助表（含合集表、
+//!   人工关联规则表、手动改分类规则表与空间占用历史表）。
 //! - 不在存储范围内的表：`ai_cache`（AI 分类）、图标/缩略图索引、引用文档、历史趋势记录。
 //! - [`REQUIRED_SCHEMA`] 只覆盖 11 张核心表；合集表与人工关联规则表属于可补齐的辅助表，
 //!   不参与核心结构校验，因此缺少它们的既有库仍能通过校验并在打开时补齐。
@@ -107,6 +108,18 @@ pub const CATEGORY_RULES_SCHEMA: &str = "\
 CREATE TABLE IF NOT EXISTS category_rules(scope TEXT NOT NULL, key TEXT NOT NULL, path TEXT NOT NULL, category TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(scope, key)) WITHOUT ROWID;
 ";
 
+/// 空间占用历史辅助表：扫描完成后的聚合快照头与维度行（自有 DB，`IF NOT EXISTS` 在新库与既有库补齐）。
+///
+/// - `space_history`：每行一份快照，`day` 为记录时 UTC 日期（唯一），`captured_at` 为 Unix 秒，
+///   `total_bytes` 为 13 个固定分类字节合计；
+/// - `space_history_dim`：`dim` 为 `category`/`dir`/`app`，`key` 为分类名/一级目录小写路径/应用 ID，
+///   `name` 为展示名或原始路径，`bytes` 为聚合字节；随快照删除级联清理。
+/// - 只保存聚合数字（不含文件名/文件列表），不修改索引表。
+pub const HISTORY_SCHEMA: &str = "\
+CREATE TABLE IF NOT EXISTS space_history(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL UNIQUE, captured_at INTEGER NOT NULL, total_bytes INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS space_history_dim(snap INTEGER NOT NULL REFERENCES space_history(id) ON DELETE CASCADE, dim TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(snap, dim, key)) WITHOUT ROWID;
+";
+
 /// 建新库：在一个事务里写全当前版本的表/索引并置 `user_version=1`。
 pub fn initialize_schema(conn: &Connection) -> Result<()> {
     let existing: i64 = conn.query_row(
@@ -118,7 +131,7 @@ pub fn initialize_schema(conn: &Connection) -> Result<()> {
         return Err(invalid_data("同名文件不是空间索引，已停止写入。"));
     }
     let sql = format!(
-        "BEGIN IMMEDIATE;\n{INDEX_TABLES}\n{STORE_TABLES}\n{BASE_INDEXES}\n{}\n{PACKAGE_SCHEMA}\n{LARGE_INDEX};\n{CATALOG_SCHEMA}\n{PUBLICATION_SCHEMA}\n{COLLECTIONS_SCHEMA}\n{LINK_CHOICES_SCHEMA}\n{CATEGORY_RULES_SCHEMA}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;",
+        "BEGIN IMMEDIATE;\n{INDEX_TABLES}\n{STORE_TABLES}\n{BASE_INDEXES}\n{}\n{PACKAGE_SCHEMA}\n{LARGE_INDEX};\n{CATALOG_SCHEMA}\n{PUBLICATION_SCHEMA}\n{COLLECTIONS_SCHEMA}\n{LINK_CHOICES_SCHEMA}\n{CATEGORY_RULES_SCHEMA}\n{HISTORY_SCHEMA}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;",
         lookup_statements()
     );
     if let Err(err) = conn.execute_batch(&sql) {
@@ -131,7 +144,7 @@ pub fn initialize_schema(conn: &Connection) -> Result<()> {
 /// 既有库：幂等补齐 `IF NOT EXISTS` 的索引与辅助表。
 pub fn ensure_schema_objects(conn: &Connection) -> Result<()> {
     let sql = format!(
-        "{BASE_INDEXES}\n{}\n{PACKAGE_SCHEMA}\n{LARGE_INDEX};\n{CATALOG_SCHEMA}\n{PUBLICATION_SCHEMA}\n{COLLECTIONS_SCHEMA}\n{LINK_CHOICES_SCHEMA}\n{CATEGORY_RULES_SCHEMA}",
+        "{BASE_INDEXES}\n{}\n{PACKAGE_SCHEMA}\n{LARGE_INDEX};\n{CATALOG_SCHEMA}\n{PUBLICATION_SCHEMA}\n{COLLECTIONS_SCHEMA}\n{LINK_CHOICES_SCHEMA}\n{CATEGORY_RULES_SCHEMA}\n{HISTORY_SCHEMA}",
         lookup_statements()
     );
     conn.execute_batch(&sql)?;

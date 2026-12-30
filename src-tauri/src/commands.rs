@@ -29,6 +29,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use spacelume_core::collections::{CollectionCandidate, CollectionDetail, CollectionSummary};
+use spacelume_core::history::HistoryReport;
 use spacelume_core::ipc::{Settings, WindowSettings};
 use spacelume_core::query::{
     AppDetail, AppSummary, CategoryShare, CleanCandidate, DiskCategory, DiskInfo, Overview,
@@ -311,6 +312,14 @@ pub fn list_categories(state: State<'_, BackendState>) -> Result<Vec<CategorySha
         state.database_path()?,
         spacelume_core::query::list_categories,
     )
+}
+
+/// 空间占用历史变化（分类/一级目录/应用）；`days` 只接受 7、30、90。
+#[tauri::command(async)]
+pub fn get_history(state: State<'_, BackendState>, days: u32) -> Result<HistoryReport, String> {
+    backend::with_read_store(state.database_path()?, |store| {
+        spacelume_core::history::get_history(store, days)
+    })
 }
 
 /// 某块磁盘的分类拆分。`drive` 原样透传（如 `F:`；core 兼容 `F` / `F:\` / 卷根等格式）。

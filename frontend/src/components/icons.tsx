@@ -54,6 +54,17 @@ export function TagIcon() {
   );
 }
 
+/** 变化：折线趋势线框（只读展示空间占用随时间的增减）。 */
+export function HistoryIcon() {
+  return (
+    <Icon>
+      <path d="M4 4v16h16" />
+      <path d="m7 14 4-4 3 3 5-6" />
+      <path d="M16 7h3v3" />
+    </Icon>
+  );
+}
+
 export function DiskIcon() {
   return (
     <Icon>

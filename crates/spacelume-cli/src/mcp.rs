@@ -252,6 +252,15 @@ impl Server {
                 self.query_text(|store| query::get_app(store, &lookup))
             }
             "list_categories" => self.query_text(query::list_categories),
+            "get_history" => {
+                let days = match arg_u64(args, "days")? {
+                    None => 30,
+                    Some(value) => {
+                        u32::try_from(value).map_err(|_| "参数 days 超出可表示范围。".to_owned())?
+                    }
+                };
+                self.query_text(|store| spacelume_core::history::get_history(store, days))
+            }
             "list_files" => {
                 let root = arg_string(args, "root")?;
                 let min_bytes = arg_u64(args, "min_bytes")?;
@@ -443,7 +452,7 @@ fn app_lookup_key(id: Option<&str>, name: Option<&str>) -> Result<String, String
     Err("缺少参数：id 或 name 至少提供一个非空字符串（两者都有时优先 id）。".to_owned())
 }
 
-/// `tools/list` 的工具表：名称/入参与 `docs/architecture.md` §6 完全一致，共 9 个工具。
+/// `tools/list` 的工具表：名称/入参与 `docs/architecture.md` §6 完全一致，共 10 个工具（9 个只读查询 + `rescan`）。
 fn tool_definitions() -> Vec<Value> {
     vec![
         json!({
@@ -528,6 +537,21 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {}
+            }
+        }),
+        json!({
+            "name": "get_history",
+            "description": "读取空间占用的历史变化（只读）：按分类、一级目录、应用返回基线与最新的字节增减。历史快照在每次成功扫描后自动记录（同一 UTC 日覆盖、无变化不新增、90 天外按月保留），只存聚合数字、不存文件名与文件列表。days 为时间窗口（7、30 或 90，默认 30），其他值返回中文错误。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "days": {
+                        "type": "integer",
+                        "enum": [7, 30, 90],
+                        "default": 30,
+                        "description": "时间窗口（天）：7、30 或 90，默认 30"
+                    }
+                }
             }
         }),
         json!({

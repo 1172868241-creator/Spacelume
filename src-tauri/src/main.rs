@@ -187,6 +187,7 @@ fn main() {
             commands::get_relations,
             commands::set_relation_link,
             commands::list_categories,
+            commands::get_history,
             commands::get_disk_categories,
             commands::list_clean_candidates,
             commands::export_clean_list,

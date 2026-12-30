@@ -9,6 +9,7 @@
  * - apiTypes.ts      契约类型（DataMode / ScanHandlers / SpacelumeApi）
  * - demoData.ts      示例数据（分类 / 磁盘 / 应用 / 清理名单）
  * - demoWallpapers.ts 内置壁纸定义与示例壁纸列表
+ * - demoHistory.ts   「变化」页示例数据（合成时间序列与增减）
  * - demoQueries.ts   查询辅助（isDiskAvailable / matchesAppQuery / errorMessage）
  * - csv.ts           清理名单 CSV 构建与浏览器下载
  * - storage.ts       浏览器示例模式的 localStorage 记忆
@@ -49,6 +50,9 @@ export type {
   DiskInfo,
   FileItem,
   FilePage,
+  HistoryChange,
+  HistoryPoint,
+  HistoryReport,
   ImportedWallpaper,
   Overview,
   ReferenceHint,
@@ -69,7 +73,7 @@ export type {
   WindowSettings,
 } from './bindings';
 
-export type { DataMode, RelationLinkAction, ScanHandlers, SpacelumeApi } from './apiTypes';
+export type { DataMode, HistoryDays, RelationLinkAction, ScanHandlers, SpacelumeApi } from './apiTypes';
 
 export { MIB, appGlyph, demoAppDetails, demoApps, demoCategories, demoCleanCandidates, demoDisks } from './demoData';
 
@@ -81,5 +85,7 @@ export { errorMessage, isDiskAvailable, matchesAppQuery } from './demoQueries';
 export { CLEAN_CSV_FILENAME, CLEAN_CSV_HEADER, buildCleanCsv, downloadCleanCsvInBrowser } from './csv';
 
 export { createDemoApi } from './demoApi';
+
+export { demoHistory } from './demoHistory';
 
 export { createTauriApi, createSpacelumeApi, isTauriRuntime } from './tauriApi';

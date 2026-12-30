@@ -742,6 +742,14 @@ fn execute_batch(
             }
         }
     }
+    // 批次成功结束（未取消）后记录一份空间占用历史快照；记录失败只记警告，不影响扫描结果。
+    if !cancelled && let Err(error) = crate::history::record_after_scan(store) {
+        tracing::warn!(
+            kind = "history",
+            error = %Info::short_error(&error),
+            "记录空间历史快照失败"
+        );
+    }
     Ok(Executed {
         scanned: scanned_total,
         failed,

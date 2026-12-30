@@ -202,7 +202,7 @@ fn notifications_get_no_response_and_ping_returns_empty_object() {
 }
 
 #[test]
-fn tools_list_contains_exactly_the_nine_architecture_tools() {
+fn tools_list_contains_exactly_the_ten_architecture_tools() {
     let input = concat!(
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
         "\n",
@@ -232,6 +232,7 @@ fn tools_list_contains_exactly_the_nine_architecture_tools() {
             "list_apps",
             "get_app",
             "list_categories",
+            "get_history",
             "list_files",
             "list_clean_candidates",
             "rescan",
@@ -301,6 +302,13 @@ fn tools_list_contains_exactly_the_nine_architecture_tools() {
         schema.get("required").is_none(),
         "get_app 的 required 由运行时校验"
     );
+
+    // get_history：days 可选整数，枚举 7/30/90，默认 30。
+    let schema = &by_name("get_history")["inputSchema"];
+    assert_eq!(schema["properties"]["days"]["type"], "integer");
+    assert_eq!(schema["properties"]["days"]["enum"], json!([7, 30, 90]));
+    assert_eq!(schema["properties"]["days"]["default"], 30);
+    assert!(schema.get("required").is_none(), "get_history 无必填参数");
 
     // list_files：root/min_bytes/sort/limit/offset。
     let schema = &by_name("list_files")["inputSchema"];
@@ -450,6 +458,7 @@ fn query_tools_without_database_return_not_scanned_tool_errors() {
         ),
         call_tool("get_app", json!({ "id": "steam:2358720" })),
         call_tool("list_categories", json!({})),
+        call_tool("get_history", json!({})),
         call_tool(
             "list_files",
             json!({ "root": "F:\\", "min_bytes": 0, "limit": 5, "offset": 0 }),
@@ -458,7 +467,7 @@ fn query_tools_without_database_return_not_scanned_tool_errors() {
     ]
     .concat();
     let responses = run_session(&input, Some(path.clone()), record_unexpected_rescan);
-    assert_eq!(responses.len(), 8, "{responses:?}");
+    assert_eq!(responses.len(), 9, "{responses:?}");
     for response in &responses {
         assert!(
             response.get("error").is_none(),
@@ -676,7 +685,7 @@ fn multiple_requests_in_one_stream_keep_order_and_ids() {
     assert!(
         responses[2]["result"]["tools"]
             .as_array()
-            .is_some_and(|tools| tools.len() == 9)
+            .is_some_and(|tools| tools.len() == 10)
     );
     assert_eq!(responses[3]["result"], json!({}));
 }
@@ -878,7 +887,7 @@ fn query_tools_return_real_data_from_synthetic_database() {
     let path = guard.db_path();
     build_synthetic_db(&path);
 
-    let calls: [(&str, Value); 11] = [
+    let calls: [(&str, Value); 12] = [
         ("get_overview", json!({})),
         ("list_disks", json!({})),
         ("get_disk", json!({ "drive": "F:" })),
@@ -899,6 +908,7 @@ fn query_tools_return_real_data_from_synthetic_database() {
             json!({ "root": "F:\\Media", "min_bytes": 1000 }),
         ),
         ("list_clean_candidates", json!({})),
+        ("get_history", json!({})),
     ];
     let input: String = calls
         .iter()
@@ -1054,6 +1064,72 @@ fn query_tools_return_real_data_from_synthetic_database() {
         clean.is_array(),
         "list_clean_candidates 应返回数组：{clean}"
     );
+
+    // get_history：合成库没有扫描历史快照，返回空报告（days 默认 30）。
+    let history = payload(11);
+    assert_eq!(history["days"], 30);
+    assert!(history["latest"].is_null(), "{history}");
+    assert!(history["baseline"].is_null(), "{history}");
+    assert_eq!(history["points"], json!([]));
+    assert_eq!(history["categories"], json!([]));
+    assert_eq!(history["directories"], json!([]));
+    assert_eq!(history["apps"], json!([]));
+}
+
+#[test]
+fn get_history_tool_reports_snapshots_and_validates_days() {
+    let guard = TempDir::new("history-tool");
+    let path = guard.db_path();
+    build_synthetic_db(&path);
+    {
+        let store = Store::open(&path).expect("打开合成库写连接");
+        assert!(
+            spacelume_core::history::record_snapshot(&store, 1_798_632_000)
+                .expect("记录合成历史快照")
+        );
+    }
+    let input = [
+        call_tool("get_history", json!({})),
+        call_tool("get_history", json!({ "days": 7 })),
+        call_tool("get_history", json!({ "days": 90 })),
+        call_tool("get_history", json!({ "days": 15 })),
+        call_tool("get_history", json!({ "days": "30" })),
+        call_tool("get_history", json!({ "days": -1 })),
+    ]
+    .concat();
+    let responses = run_session(&input, Some(path), record_unexpected_rescan);
+    assert_eq!(responses.len(), 6, "{responses:?}");
+    for (index, expected_days) in [(0usize, 30u64), (1, 7), (2, 90)] {
+        let (text, is_error) = tool_payload(&responses[index]);
+        assert!(!is_error, "get_history 应成功：{text}");
+        let value: Value = serde_json::from_str(&text)
+            .unwrap_or_else(|err| panic!("get_history 文本应为 JSON：{err}\n{text}"));
+        assert_eq!(value["days"], expected_days);
+        assert!(value["latest"].is_object(), "{value}");
+        assert_eq!(value["baseline"], value["latest"]);
+        assert_eq!(value["points"].as_array().map(Vec::len), Some(1));
+        assert_eq!(value["latest"]["day"], "2026-12-30");
+        assert_eq!(value["latest"]["captured_at"], 1_798_632_000);
+        assert!(
+            value["categories"]
+                .as_array()
+                .is_some_and(|items| items.len() == 13)
+        );
+        assert!(value["directories"].is_array(), "{value}");
+        assert!(value["apps"].is_array(), "{value}");
+    }
+    let (text15, is_error) = tool_payload(&responses[3]);
+    assert!(is_error);
+    assert!(
+        text15.contains("不支持的时间范围：15（应为 7、30 或 90 天）"),
+        "{text15}"
+    );
+    let (text_str, is_error) = tool_payload(&responses[4]);
+    assert!(is_error);
+    assert!(text_str.contains("参数 days 必须是非负整数"), "{text_str}");
+    let (text_neg, is_error) = tool_payload(&responses[5]);
+    assert!(is_error);
+    assert!(text_neg.contains("参数 days 必须是非负整数"), "{text_neg}");
 }
 
 #[test]
@@ -1136,6 +1212,18 @@ fn cli_query_subcommands_succeed_with_synthetic_database() {
         },
         Command::Clean { json: false },
         Command::Clean { json: true },
+        Command::History {
+            days: 30,
+            json: false,
+        },
+        Command::History {
+            days: 7,
+            json: true,
+        },
+        Command::History {
+            days: 90,
+            json: false,
+        },
     ];
     let mut sink: Vec<u8> = Vec::new();
     for command in commands {
@@ -1239,6 +1327,13 @@ fn cli_query_subcommands_succeed_with_synthetic_database() {
             },
             "找不到该磁盘",
         ),
+        (
+            Command::History {
+                days: 15,
+                json: true,
+            },
+            "不支持的时间范围：15",
+        ),
     ];
     for (command, expected) in error_cases {
         let debug = format!("{command:?}");
@@ -1272,6 +1367,10 @@ fn cli_query_subcommands_succeed_with_synthetic_database() {
             json: true,
         },
         Command::Clean { json: true },
+        Command::History {
+            days: 30,
+            json: true,
+        },
     ] {
         let err = execute_with_database(command, Some(missing_path.clone()), &mut sink)
             .expect_err("缺库应报错");
@@ -1489,4 +1588,53 @@ fn cli_query_output_formats_on_synthetic_database() {
     let (code, text) = run(Command::Clean { json: false });
     assert_eq!(code, 0);
     assert!(text.contains("不会删除任何文件"), "{text}");
+
+    // history：无快照时 JSON 为空报告、人类文本给出基线提示。
+    let (code, text) = run(Command::History {
+        days: 30,
+        json: true,
+    });
+    assert_eq!(code, 0);
+    let history_json = parse_json("history", &text);
+    assert_eq!(history_json["days"], 30);
+    assert!(history_json["latest"].is_null(), "{history_json}");
+    assert!(history_json["baseline"].is_null(), "{history_json}");
+    assert_eq!(history_json["points"], json!([]));
+    let (code, text) = run(Command::History {
+        days: 30,
+        json: false,
+    });
+    assert_eq!(code, 0);
+    assert!(text.contains("还没有历史快照"), "{text}");
+
+    // 记录一份快照后：JSON 返回单份基线；人类文本列出分类变化。
+    {
+        let store = Store::open(&path).expect("打开合成库写连接");
+        assert!(
+            spacelume_core::history::record_snapshot(&store, 1_798_632_000)
+                .expect("记录合成历史快照")
+        );
+    }
+    let (code, text) = run(Command::History {
+        days: 30,
+        json: true,
+    });
+    assert_eq!(code, 0);
+    let history_json = parse_json("history", &text);
+    assert_eq!(history_json["days"], 30);
+    assert_eq!(history_json["points"].as_array().map(Vec::len), Some(1));
+    assert_eq!(history_json["latest"], history_json["baseline"]);
+    assert_eq!(history_json["latest"]["day"], "2026-12-30");
+    assert_eq!(
+        history_json["categories"].as_array().map(Vec::len),
+        Some(13)
+    );
+    let (code, text) = run(Command::History {
+        days: 7,
+        json: false,
+    });
+    assert_eq!(code, 0);
+    assert!(text.contains("空间变化（近 7 天，共 1 份快照）"), "{text}");
+    assert!(text.contains("分类变化："), "{text}");
+    assert!(text.contains("合计变化：0 B"), "{text}");
 }

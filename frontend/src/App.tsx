@@ -22,6 +22,7 @@ import { CategoriesView } from './views/Categories';
 import { CleanListView } from './views/CleanList';
 import { CollectionsView } from './views/Collections';
 import { DisksView } from './views/Disks';
+import { HistoryView } from './views/History';
 import { OverviewView } from './views/Overview';
 
 export interface AppProps {
@@ -42,7 +43,7 @@ function afterTwoFrames(callback: () => void): void {
 
 /**
  * Spacelume 主界面（单页，React state 切页，不引路由库）：
- * 侧栏 6 视图（总览 / 应用与游戏 / 分类 / 磁盘 / 清理名单 / 合集）+ 全局顶栏（全局搜索、状态徽章、
+ * 侧栏 7 视图（总览 / 变化 / 应用与游戏 / 分类 / 磁盘 / 清理名单 / 合集）+ 全局顶栏（全局搜索、状态徽章、
  * 重新扫描、主题、壁纸）、应用卡右侧详情抽屉、清理名单勾选/全选/CSV 导出、合集与引用文档面板、
  * 壁纸面板（内置 + 用户目录 + 纯色 + 本地选图）。
  * 各领域状态与副作用拆在 ./app/ 下的自定义 hook；本组件保留启动编排（boot effect）、派生数据与渲染。
@@ -388,6 +389,7 @@ export default function App({ api: providedApi }: AppProps = {}) {
                 onOpenApp={openApp}
               />
             ) : null}
+            {view === 'history' ? <HistoryView api={api} refreshKey={overview.scanned_at ?? ''} /> : null}
             {view === 'apps' ? (
               <AppsView apps={filteredApps} icons={icons} kind={kind} onKindChange={setKind} onOpenApp={openApp} />
             ) : null}

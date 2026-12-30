@@ -313,7 +313,7 @@ beforeEach(() => {
 /* ------------------------------------------------------------------ 侧栏与 App 接线 */
 
 describe('合集：侧栏入口与 App 接线', () => {
-  it('侧栏第 6 项「合集」带线框图标，可进入合集页；空合集时显示「还没有合集」与「新建合集」按钮', async () => {
+  it('侧栏第 7 项「合集」带线框图标，可进入合集页；空合集时显示「还没有合集」与「新建合集」按钮', async () => {
     const demo = createDemoApi();
     const listCollections = vi.fn(async (): Promise<CollectionSummary[]> => []);
     const api: SpacelumeApi = { ...demo, listCollections };
@@ -324,7 +324,16 @@ describe('合集：侧栏入口与 App 接线', () => {
     expect(nav.getAttribute('title')).toBe('合集');
     expect(nav.querySelector('svg')).not.toBeNull();
     const navItems = Array.from(document.querySelectorAll('.nav .nav-item'));
-    expect(navItems).toHaveLength(6);
+    expect(navItems).toHaveLength(7);
+    expect(navItems.map((item) => item.textContent)).toEqual([
+      '总览',
+      '变化',
+      '应用与游戏12',
+      '分类',
+      '磁盘5',
+      '清理名单',
+      '合集',
+    ]);
     expect(navItems.some((item) => item.textContent === '合集')).toBe(true);
 
     fireEvent.click(nav);

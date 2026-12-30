@@ -200,10 +200,12 @@ fn collections_schema_present_and_ensure_is_idempotent() {
     store
         .with_conn(|conn| {
             for table in [
-    "category_rules",
+                "category_rules",
                 "collections",
                 "members",
                 "link_choices",
+                "space_history",
+                "space_history_dim",
             ] {
                 let found: Option<i64> = conn
                     .query_row(
@@ -249,7 +251,7 @@ fn existing_database_without_collection_tables_is_upgraded_on_open() {
         store
             .with_conn(|conn| {
                 conn.execute_batch(
-    "DROP INDEX by_reference_doc; DROP INDEX by_member; DROP INDEX by_link_end; DROP TABLE members; DROP TABLE collections; DROP TABLE link_choices; DROP TABLE category_rules;",
+    "DROP INDEX by_reference_doc; DROP INDEX by_member; DROP INDEX by_link_end; DROP TABLE members; DROP TABLE collections; DROP TABLE link_choices; DROP TABLE category_rules; DROP TABLE space_history_dim; DROP TABLE space_history;",
                 )?;
                 Ok(())
             })
@@ -259,7 +261,7 @@ fn existing_database_without_collection_tables_is_upgraded_on_open() {
         let conn = Connection::open(&path).expect("直接打开旧结构库");
         let tables: i64 = conn
             .query_row(
-    "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('category_rules','collections','members','link_choices')",
+    "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('category_rules','collections','members','link_choices','space_history','space_history_dim')",
                 [],
                 |r| r.get(0),
             )
@@ -275,10 +277,12 @@ fn existing_database_without_collection_tables_is_upgraded_on_open() {
         store
             .with_conn(|conn| {
                 for table in [
-        "category_rules",
+                    "category_rules",
                     "collections",
                     "members",
                     "link_choices",
+                    "space_history",
+                    "space_history_dim",
                 ] {
                     let found: Option<i64> = conn
                         .query_row(

@@ -14,6 +14,7 @@ import type {
   CollectionSummary,
   DiskCategory,
   DiskInfo,
+  HistoryReport,
   ImportedWallpaper,
   Overview,
   ReferenceReport,
@@ -25,6 +26,9 @@ import type {
   WallpaperList,
 } from './bindings';
 export type DataMode = 'demo' | 'tauri';
+
+/** 「变化」页的时间窗口（天）：7、30 或 90。 */
+export type HistoryDays = 7 | 30 | 90;
 
 /** 人工关联规则动作：manual 添加 / confirm 确认 / hide 排除 / reset 撤销或恢复。 */
 export type RelationLinkAction = 'manual' | 'confirm' | 'hide' | 'reset';
@@ -100,6 +104,11 @@ export interface SpacelumeApi {
   /** 写入或撤销人工关联规则（只写自有 DB）；manual 依据必填，confirm/hide 依据可空。 */
   setRelationLink(center: RelationRef, other: RelationRef, action: RelationLinkAction, reason: string): Promise<void>;
   listCategories(): Promise<CategoryShare[]>;
+  /**
+   * 空间占用的历史变化（只读）：按分类、一级目录、应用返回基线与最新的增减。
+   * `days` 为时间窗口（7/30/90，默认近 30 天）；无快照时 `latest`/`baseline` 为 null。
+   */
+  getHistory(days: HistoryDays): Promise<HistoryReport>;
   getDiskCategories(drive: string): Promise<DiskCategory[]>;
   listCleanCandidates(): Promise<CleanCandidate[]>;
   /** 返回 true 表示已导出，false 表示用户取消保存对话框（不弹成功提示）。 */

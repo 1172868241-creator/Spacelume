@@ -13,6 +13,7 @@ import type {
   CollectionSummary,
   DiskCategory,
   DiskInfo,
+  HistoryReport,
   ImportedWallpaper,
   ManualCategoryTargets,
   Overview,
@@ -24,7 +25,7 @@ import type {
   Settings,
   WallpaperList,
 } from './bindings';
-import type { RelationLinkAction, ScanHandlers, SpacelumeApi } from './apiTypes';
+import type { HistoryDays, RelationLinkAction, ScanHandlers, SpacelumeApi } from './apiTypes';
 import { CLEAN_CSV_FILENAME } from './csv';
 import { createDemoApi } from './demoApi';
 interface TauriWindow extends Window {
@@ -73,6 +74,7 @@ async function resolveWallpaperUrls(list: WallpaperList): Promise<WallpaperList>
  * - get_overview() / list_disks() / list_apps(query?, kind?) / list_app_icons(ids) / get_app(id)
  * - get_file_thumbnail(path) / open_in_file_manager(path)
  * - list_categories() / get_disk_categories(drive) / list_clean_candidates()
+ * - get_history(days)（空间占用历史变化：7/30/90 天）
  * - list_manual_category_targets() / set_manual_category(scope, key, category)（手动改分类）
  * - list_collections() / get_collection(id) / search_collection_candidates(query, limit?)
  * - create_collection(name) / rename_collection(id, name) / dissolve_collection(id)
@@ -155,6 +157,9 @@ export function createTauriApi(): SpacelumeApi {
     },
     listCategories(): Promise<CategoryShare[]> {
       return tauriInvoke<CategoryShare[]>('list_categories');
+    },
+    getHistory(days: HistoryDays): Promise<HistoryReport> {
+      return tauriInvoke<HistoryReport>('get_history', { days });
     },
     getDiskCategories(drive: string): Promise<DiskCategory[]> {
       return tauriInvoke<DiskCategory[]>('get_disk_categories', { drive });

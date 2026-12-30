@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { clampPercent, formatBytes, formatPercent, percentOf, splitBytes } from '../lib/format';
-import { AppsIcon, CollectionIcon, DiskIcon, GridIcon, ListIcon, TagIcon } from './icons';
+import { AppsIcon, CollectionIcon, DiskIcon, GridIcon, HistoryIcon, ListIcon, TagIcon } from './icons';
 
-export type ViewId = 'overview' | 'apps' | 'categories' | 'disks' | 'list' | 'collections';
+export type ViewId = 'overview' | 'history' | 'apps' | 'categories' | 'disks' | 'list' | 'collections';
 
 interface NavItemDef {
   id: ViewId;
@@ -13,6 +13,7 @@ interface NavItemDef {
 
 const NAV_ITEMS: readonly NavItemDef[] = [
   { id: 'overview', label: '总览', icon: <GridIcon /> },
+  { id: 'history', label: '变化', icon: <HistoryIcon /> },
   { id: 'apps', label: '应用与游戏', icon: <AppsIcon />, badge: 'apps' },
   { id: 'categories', label: '分类', icon: <TagIcon /> },
   { id: 'disks', label: '磁盘', icon: <DiskIcon />, badge: 'disks' },
@@ -30,7 +31,7 @@ export interface SidebarProps {
   freeBytes: number;
 }
 
-/** 侧栏：品牌 + 6 个导航项（应用数 / 在线磁盘数 badge）+ 底部「全部磁盘」统计卡。 */
+/** 侧栏：品牌 + 7 个导航项（应用数 / 在线磁盘数 badge）+ 底部「全部磁盘」统计卡。 */
 export function Sidebar({ view, onNavigate, appsCount, drivesOnline, usedBytes, totalBytes, freeBytes }: SidebarProps) {
   const usedPct = percentOf(usedBytes, totalBytes);
   const usage = splitBytes(usedBytes);

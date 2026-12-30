@@ -18,6 +18,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 use spacelume_core::SpacelumeError;
+use spacelume_core::history;
 use spacelume_core::query::{self, AppListQuery, FileListQuery};
 use spacelume_core::scan::{
     BUSY_MESSAGE, ScanEngineConfig, ScanEvent, ScanObserver, ScanRequest, is_scanning_error,
@@ -122,6 +123,15 @@ enum Command {
     },
     /// 输出清理名单候选（只读，不删除任何文件）
     Clean {
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 查看空间占用的历史变化（只读；分类/一级目录/应用的增减）
+    History {
+        /// 时间窗口（天）：7、30 或 90
+        #[arg(long, default_value_t = 30)]
+        days: u32,
         /// 输出 JSON
         #[arg(long)]
         json: bool,
@@ -248,6 +258,11 @@ fn execute_with_database(
                 |items| render::render_clean(items.as_slice()),
                 out,
             )
+        }
+        Command::History { days, json } => {
+            let store = open_read_store(db_path.as_deref())?;
+            let report = history::get_history(&store, days).map_err(|err| err.to_string())?;
+            emit_output(json, &report, render::render_history, out)
         }
         Command::Mcp => run_mcp(db_path),
     }

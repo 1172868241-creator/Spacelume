@@ -3669,6 +3669,10 @@ button.relation-inspector-path:hover {
   .relation-canvas {
     max-height: 52vh;
   }
+
+  .hist-cols {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- 无 backdrop-filter 时的纯色兜底（design.md §2.6；浅色由 var(--opaque*) 自动切换） ---------- */
@@ -3872,4 +3876,202 @@ button:focus-visible {
   margin: 0;
   padding: 12px 4px;
   text-align: left;
+}
+
+/* ---------- 变化（使用历史，docs/design.md §3.9） ---------- */
+.hist-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.hist-ranges,
+.hist-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hist-meta {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hist-card {
+  padding: 16px 18px;
+}
+
+.hist-compare {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.hist-point {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hist-label {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.hist-time {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hist-arrow {
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text-3);
+  flex: none;
+}
+
+.hist-total {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hist-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.hist-tabs {
+  margin-top: 14px;
+}
+
+.hist-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+  align-items: start;
+}
+
+.hist-col {
+  min-width: 0;
+}
+
+.hist-col-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.hist-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.hist-count {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.hist-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.hist-row:last-child {
+  border-bottom: 0;
+}
+
+.hist-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hist-name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hist-bytes {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hist-delta {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hist-delta.up {
+  color: var(--warning);
+}
+
+.hist-delta.down {
+  color: var(--online);
+}
+
+.hist-empty {
+  margin: 0;
+  padding: 14px 4px;
+}
+
+.hist-error {
+  margin: 0 0 10px;
 }

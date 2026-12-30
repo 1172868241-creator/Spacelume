@@ -82,10 +82,12 @@ fn schema_tables_indexes_pragmas_and_version() {
             "publication",
             "review_log",
             "roll",
-            "scan"
+            "scan",
+            "space_history",
+            "space_history_dim"
         ]
     );
-    // 不在范围内的表（用量/搬移/空间历史等）一律不存在
+    // 不在范围内的表（用量/搬移/旧版空间历史明细等）一律不存在
     for cut in [
         "ai_cache",
         "relations",
@@ -96,7 +98,6 @@ fn schema_tables_indexes_pragmas_and_version() {
         "cover",
         "gaps",
         "filetags",
-        "space_history",
         "history",
     ] {
         assert!(!tables.iter().any(|t| t == cut), "不应建表 {cut}");

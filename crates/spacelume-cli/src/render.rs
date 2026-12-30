@@ -4,6 +4,7 @@
 //! 0 → `0 B`；TiB 保留 2 位小数；GiB/MiB 保留 2 位并去掉尾零；KiB 保留 1 位并去掉尾零。
 //! `--json` 输出不走本模块，直接序列化 `spacelume-core` 的 DTO（数值单位一律 bytes）。
 
+use spacelume_core::history::{HistoryChange, HistoryReport};
 use spacelume_core::ipc::{ScanDoneEvent, ScanProgressEvent, ScanState};
 use spacelume_core::query::{
     AppDetail, AppSummary, CategoryShare, CleanCandidate, DiskDetail, DiskInfo, FilePage, Overview,
@@ -292,6 +293,66 @@ pub(crate) fn render_clean(candidates: &[CleanCandidate]) -> String {
             candidate.path
         ));
     }
+    out.trim_end().to_owned()
+}
+
+/// 带正负号的变化字节（`+` 增长、`-` 减少、`0 B` 无变化）。
+fn format_delta(delta: i64) -> String {
+    if delta > 0 {
+        format!(
+            "+{}",
+            format_bytes(u64::try_from(delta).unwrap_or(u64::MAX))
+        )
+    } else if delta < 0 {
+        format!("-{}", format_bytes(delta.unsigned_abs()))
+    } else {
+        "0 B".to_owned()
+    }
+}
+
+fn render_history_changes(out: &mut String, title: &str, changes: &[HistoryChange]) {
+    out.push_str(&format!("{title}：\n"));
+    if changes.is_empty() {
+        out.push_str("  （无）\n");
+        return;
+    }
+    for change in changes {
+        out.push_str(&format!(
+            "  {}  {}（最新 {}，基线 {}）\n",
+            format_delta(change.delta_bytes),
+            change.name,
+            format_bytes(change.latest_bytes),
+            format_bytes(change.baseline_bytes)
+        ));
+    }
+}
+
+/// 空间变化报告 → 中文文本。
+pub(crate) fn render_history(report: &HistoryReport) -> String {
+    let (Some(latest), Some(baseline)) = (&report.latest, &report.baseline) else {
+        return "还没有历史快照：完成一次扫描后会自动记下第一份基线。".to_owned();
+    };
+    let delta = i128::from(latest.total_bytes) - i128::from(baseline.total_bytes);
+    let total_delta = i64::try_from(delta).unwrap_or(if delta < 0 { i64::MIN } else { i64::MAX });
+    let mut out = format!(
+        "空间变化（近 {} 天，共 {} 份快照）\n",
+        report.days,
+        report.points.len()
+    );
+    out.push_str(&format!(
+        "基线：{}（{}）\n",
+        format_unix_seconds(baseline.captured_at),
+        format_bytes(baseline.total_bytes)
+    ));
+    out.push_str(&format!(
+        "最新：{}（{}）\n",
+        format_unix_seconds(latest.captured_at),
+        format_bytes(latest.total_bytes)
+    ));
+    out.push_str(&format!("合计变化：{}\n", format_delta(total_delta)));
+    render_history_changes(&mut out, "分类变化", &report.categories);
+    render_history_changes(&mut out, "一级目录变化", &report.directories);
+    render_history_changes(&mut out, "应用变化", &report.apps);
     out.trim_end().to_owned()
 }
 

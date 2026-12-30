@@ -8,6 +8,7 @@ pub mod category_labels;
 pub mod classify;
 pub mod collections;
 pub mod error;
+pub mod history;
 pub mod ipc;
 pub mod model;
 pub mod query;

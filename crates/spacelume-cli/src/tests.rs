@@ -72,6 +72,24 @@ fn simple_query_commands_parse() {
     let cli = Cli::try_parse_from(["spacelume-cli", "clean", "--json"]).expect("解析 clean --json");
     assert!(matches!(cli.command, Command::Clean { json: true }));
 
+    let cli = Cli::try_parse_from(["spacelume-cli", "history"]).expect("解析 history 默认值");
+    assert!(matches!(
+        cli.command,
+        Command::History {
+            days: 30,
+            json: false
+        }
+    ));
+    let cli = Cli::try_parse_from(["spacelume-cli", "history", "--days", "7", "--json"])
+        .expect("解析 history 参数");
+    match cli.command {
+        Command::History { days, json } => {
+            assert_eq!(days, 7);
+            assert!(json);
+        }
+        other => panic!("应为 History：{other:?}"),
+    }
+
     let cli = Cli::try_parse_from(["spacelume-cli", "mcp"]).expect("解析 mcp");
     assert!(matches!(cli.command, Command::Mcp));
 }
@@ -214,6 +232,8 @@ fn invalid_arguments_are_rejected_by_clap_with_exit_code_two() {
         &["spacelume-cli", "files", "--min-bytes=-5"],
         &["spacelume-cli", "disks", "--json=maybe"],
         &["spacelume-cli", "disk"],
+        &["spacelume-cli", "history", "--days", "abc"],
+        &["spacelume-cli", "history", "--days", "-1"],
     ];
     for args in cases {
         let err = Cli::try_parse_from(args.iter().copied()).expect_err("应被 clap 拒绝");

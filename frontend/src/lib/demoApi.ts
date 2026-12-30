@@ -10,16 +10,18 @@ import type {
   CleanCandidate,
   DiskCategory,
   DiskInfo,
+  HistoryReport,
   ImportedWallpaper,
   Overview,
   Settings,
   WallpaperList,
 } from './bindings';
-import type { ScanHandlers, SpacelumeApi } from './apiTypes';
+import type { HistoryDays, ScanHandlers, SpacelumeApi } from './apiTypes';
 import { downloadCleanCsvInBrowser } from './csv';
 import { createDemoCategoryLabels } from './demoCategoryLabels';
 import { createDemoCollections } from './demoCollections';
 import { createDemoRelations } from './demoRelations';
+import { demoHistory } from './demoHistory';
 import {
   DEMO_DISK_CATEGORY_DEFS,
   DEMO_FREE_GIB,
@@ -72,6 +74,9 @@ export function createDemoApi(): SpacelumeApi {
     },
     async listCategories(): Promise<CategoryShare[]> {
       return demoCategories();
+    },
+    async getHistory(days: HistoryDays): Promise<HistoryReport> {
+      return demoHistory(days);
     },
     async getDiskCategories(drive: string): Promise<DiskCategory[]> {
       const letter = drive.replace(/:+$/, '').toUpperCase();
