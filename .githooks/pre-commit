@@ -1,0 +1,105 @@
+#!/bin/sh
+# Spacelume 提交门禁（.githooks/pre-commit）：
+#   · 暂存区含仓库根下 .rs 改动时，整个 workspace 必须通过 cargo fmt --all -- --check。
+#   · 暂存区含 frontend/ 下可格式化文件改动时，frontend 必须通过 prettier --check .（配置 frontend/.prettierrc），
+#     且 tokens.css 必须与 src/theme/tokens.ts 一致（node scripts/check-tokens.mjs）。
+#   · 暂存区含 frontend/ 下 ts/tsx/js/jsx/mjs/cjs 改动时，frontend 必须通过 ESLint 且 0 error（warn 不拦）。
+#   · 暂存区含 frontend/ 下 ts/tsx 改动时，frontend 必须通过 tsc --noEmit（TS7 native，@typescript/native）。
+#     （Vitest 与 cargo test 较慢，放合并前门槛，不进 pre-commit）
+# 启用：git config core.hooksPath .githooks（每台克隆本机各执行一次）
+# 跳过：git commit --no-verify（仅在确认差异与本次提交无关时使用）
+set -e
+
+root=$(git rev-parse --show-toplevel) || exit 0
+cd "$root" || exit 0
+
+proj="$root"
+proj_prefix=""
+fe_dir="$proj/frontend"
+fe_prefix="${proj_prefix}frontend/"
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+
+# ---------- Rust ----------
+rust_staged=$(printf '%s\n' "$staged" | grep -E "^${proj_prefix}.*\.rs$" || true)
+if [ -n "$rust_staged" ]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "[fmt-gate] 未找到 cargo，无法校验 Rust 格式；请将 cargo 加入 PATH，或用 git commit --no-verify 跳过" >&2
+    exit 1
+  fi
+  if ! (cd "$proj" && cargo fmt --all -- --check); then
+    echo "" >&2
+    echo "[fmt-gate] Rust 格式不通过（见上方 Diff in ...）。请先运行：" >&2
+    echo "  cd \"$proj\" && cargo fmt --all" >&2
+    echo "然后重新 git add 并提交。" >&2
+    exit 1
+  fi
+fi
+
+# ---------- Frontend Prettier + 设计 token 单一来源 ----------
+fe_staged=$(printf '%s\n' "$staged" | grep -E "^${fe_prefix}.*\.(ts|tsx|js|jsx|mjs|cjs|css|scss|less|json|md|html|ya?ml)$" || true)
+if [ -n "$fe_staged" ]; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "[fmt-gate] 未找到 node，无法校验前端格式；请将 nodejs 加入 PATH，或用 git commit --no-verify 跳过" >&2
+    exit 1
+  fi
+  if [ ! -f "$fe_dir/node_modules/prettier/bin/prettier.cjs" ]; then
+    echo "[fmt-gate] 未找到前端 prettier（请先在 frontend 目录执行 pnpm install），或用 git commit --no-verify 跳过" >&2
+    exit 1
+  fi
+  if ! (cd "$fe_dir" && node node_modules/prettier/bin/prettier.cjs --check .); then
+    echo "" >&2
+    echo "[fmt-gate] 前端格式不通过（见上方 [warn] 文件列表）。请先运行：" >&2
+    echo "  cd \"$fe_dir\" && pnpm run format" >&2
+    echo "然后重新 git add 并提交。" >&2
+    exit 1
+  fi
+  if ! (cd "$fe_dir" && node scripts/check-tokens.mjs); then
+    echo "" >&2
+    echo "[fmt-gate] 设计 token 生成物过期。请先运行：" >&2
+    echo "  cd \"$fe_dir\" && pnpm run gen:tokens" >&2
+    echo "然后重新 git add 并提交。" >&2
+    exit 1
+  fi
+fi
+
+# ---------- Frontend ESLint（只拦 error）----------
+fe_lint_staged=$(printf '%s\n' "$staged" | grep -E "^${fe_prefix}.*\.(ts|tsx|js|jsx|mjs|cjs)$" || true)
+if [ -n "$fe_lint_staged" ]; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "[lint-gate] 未找到 node，无法校验前端 ESLint；请将 nodejs 加入 PATH，或用 git commit --no-verify 跳过" >&2
+    exit 1
+  fi
+  if [ ! -f "$fe_dir/node_modules/eslint/bin/eslint.js" ]; then
+    echo "[lint-gate] 未找到前端 ESLint（请先在 frontend 目录执行 pnpm install），或用 git commit --no-verify 跳过" >&2
+    exit 1
+  fi
+  # 只拦 error（退出码非 0）；warning 不拦
+  if ! (cd "$fe_dir" && node node_modules/eslint/bin/eslint.js .); then
+    echo "" >&2
+    echo "[lint-gate] 前端 ESLint 存在 error（见上方）。请修复后重新 git add 并提交；部分问题可先尝试：" >&2
+    echo "  cd \"$fe_dir\" && pnpm run lint:fix" >&2
+    exit 1
+  fi
+fi
+
+# ---------- Frontend TypeScript（tsc --noEmit，TS7 native）----------
+fe_ts_staged=$(printf '%s\n' "$staged" | grep -E "^${fe_prefix}.*\.(ts|tsx)$" || true)
+if [ -n "$fe_ts_staged" ]; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "[typecheck-gate] 未找到 node，无法校验前端类型；请将 nodejs 加入 PATH，或用 git commit --no-verify 跳过" >&2
+    exit 1
+  fi
+  if [ ! -f "$fe_dir/node_modules/@typescript/native/bin/tsc" ]; then
+    echo "[typecheck-gate] 未找到前端 TS7 编译器（请先在 frontend 目录执行 pnpm install），或用 git commit --no-verify 跳过" >&2
+    exit 1
+  fi
+  if ! (cd "$fe_dir" && node node_modules/@typescript/native/bin/tsc --noEmit); then
+    echo "" >&2
+    echo "[typecheck-gate] 前端类型检查不通过（见上方）。请修复后重新 git add 并提交；也可先运行：" >&2
+    echo "  cd \"$fe_dir\" && pnpm run typecheck" >&2
+    exit 1
+  fi
+fi
+
+# 成功时也给一句提醒：钩子只是快速门禁，不替代合并前全量 clippy/测试。
+echo "[pre-commit] 快速门禁通过；cargo clippy / cargo test / pnpm test 仍由 lead 合并前全量运行。"

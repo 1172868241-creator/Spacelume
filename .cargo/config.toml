@@ -1,0 +1,14 @@
+# 项目级 Cargo 配置（cargo 从当前工作目录向上查找 .cargo/config.toml；
+# 在仓库根或任何子目录跑 cargo 都会命中本文件）
+#
+# target 缓存固定在项目内：target/（target-dir 相对本文件父目录解析）。
+# 不要放到工具链目录（如 CARGO_HOME）或 C 盘默认位置；
+# 换盘/搬迁整个工程目录就能带走，删掉 target 等于全量重编。
+[build]
+target-dir = "target"
+
+# 契约类型生成（ts-rs，仅测试时导出）：Rust DTO → frontend/src/lib/bindings/*.ts
+# 大整数（u64/u32/usize 等）映射为 TS number（JSON 数值语义；UI 侧不做 bigint 运算）。
+[env]
+TS_RS_LARGE_INT = "number"
+TS_RS_EXPORT_DIR = { value = "frontend/src/lib/bindings", relative = true }

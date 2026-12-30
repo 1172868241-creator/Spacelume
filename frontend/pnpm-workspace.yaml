@@ -1,0 +1,5 @@
+# pnpm 12：storeDir / verifyDepsBeforeRun 等运行配置以本文件为唯一真源，不写进 .npmrc。
+storeDir: .pnpm-store
+verifyDepsBeforeRun: false
+allowBuilds:
+  esbuild: true

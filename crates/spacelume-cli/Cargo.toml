@@ -1,0 +1,25 @@
+[package]
+name = "spacelume-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Spacelume 命令行：扫描、只读查询与 stdio MCP 服务器"
+license.workspace = true
+
+[[bin]]
+name = "spacelume-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+spacelume-core.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# 仅测试用：在 %TEMP% 的合成库里手写 fixture 行（生产代码不直接依赖 rusqlite）。
+rusqlite.workspace = true

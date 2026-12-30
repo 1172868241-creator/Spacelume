@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.pnpm-store/
+pnpm-lock.yaml
+public/wallpapers/
+# 由 scripts/gen-tokens.mjs 从 src/theme/tokens.ts 生成，禁止手格式化/手改
+src/styles/tokens.css
+# 由 ts-rs 生成（pnpm gen:contract）；手写 barrel index.ts 仍参与格式化
+src/lib/bindings/*
+!src/lib/bindings/index.ts

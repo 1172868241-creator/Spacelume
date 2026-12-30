@@ -1,0 +1,36 @@
+# Rust 构建缓存（.cargo/config.toml 的 target-dir 指向这里）
+/target/
+
+# 前端
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.pnpm-store/
+
+# Tauri 构建生成的权限 schema
+/src-tauri/gen/
+
+# 非本作品的旧实现与设计稿已从工作区与 Git 历史移除；保留忽略规则，防止日后误放回仓库
+/old/
+
+# 工程内部文档与开发约定只保留在本地，不入库、不随仓库分发
+/docs/
+/AGENTS.md
+
+# 内置壁纸图片不入库：仓库只保留文件名约定与代码，图片由本机自行准备/随意更新
+/frontend/public/wallpapers/
+
+# 应用本地数据目录（数据库、设置、日志、用户壁纸、WebView2 缓存；本地数据不入库，由程序自动创建）
+/date/
+
+# 本地数据库/日志/密钥兜底规则（防止测试库或其它本地数据误放进来）
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.log
+.env
+.env.*

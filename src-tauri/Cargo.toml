@@ -1,0 +1,34 @@
+[package]
+name = "spacelume"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Spacelume 桌面应用壳（Tauri 2）"
+authors = ["Spacelume"]
+license.workspace = true
+
+[[bin]]
+name = "spacelume"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+spacelume-core.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-single-instance.workspace = true
+# settings.json 读写（M6）：serde_json 负责 Settings 的序列化与宽松读取；tracing 只记文件名+原因。
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[features]
+# 生产构建/单 exe：把 `frontend/dist` 内嵌进二进制（`cargo tauri build` 会自动启用该 feature；
+# 手动构建等价命令：`cargo build -p spacelume --release --features custom-protocol`）。
+custom-protocol = ["tauri/custom-protocol"]

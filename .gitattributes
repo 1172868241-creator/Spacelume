@@ -1,0 +1,20 @@
+# 仓库根统一属性（只作用于本工程与钩子脚本）
+# 提交钩子等脚本必须 LF，CRLF 会让 Git Bash 报 $'\r'
+.githooks/** text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 本工程文本按 LF 入库/检出；防止 Windows autocrlf 把文本检出成 CRLF
+/.cargo/** text eol=lf
+/.githooks/** text eol=lf
+/crates/** text=auto eol=lf
+/docs/** text=auto eol=lf
+/frontend/** text=auto eol=lf
+/src-tauri/** text=auto eol=lf
+/AGENTS.md text eol=lf
+/README.md text eol=lf
+/Cargo.toml text eol=lf
+/Cargo.lock text eol=lf
+/.gitignore text eol=lf
+/.gitattributes text eol=lf
