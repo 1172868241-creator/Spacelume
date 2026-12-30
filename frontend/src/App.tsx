@@ -69,7 +69,10 @@ export default function App({ api: providedApi }: AppProps = {}) {
     categories,
     diskCategories,
     cleanCandidates,
+    cleanCandidatesLoaded,
     applySnapshot,
+    applyCleanCandidates,
+    markCleanCandidatesSettled,
     loadDiskCategories,
     markReady,
     markError,
@@ -80,15 +83,8 @@ export default function App({ api: providedApi }: AppProps = {}) {
   // 清理名单缩略图/音频封面：无条件调用，仅进入清理名单且候选行接近视口时才按需请求。
   const cleanCandidatePaths = useMemo(() => cleanCandidates.map((item) => item.path), [cleanCandidates]);
   const { previews, request: requestPreview } = useFilePreviews(api, cleanCandidatePaths);
-  const {
-    selectedPaths,
-    exporting,
-    toggleSelected,
-    toggleAllClean,
-    handleExportClean,
-    resetSelection,
-    pruneSelection,
-  } = useCleanSelection({ api, cleanCandidates, showToast });
+  const { selectedPaths, exporting, toggleSelected, toggleAllClean, handleExportClean, pruneSelection } =
+    useCleanSelection({ api, cleanCandidates, showToast });
   const {
     wallpapers,
     currentWallpaperId,
@@ -108,27 +104,45 @@ export default function App({ api: providedApi }: AppProps = {}) {
     initializeWallpaper,
   } = useWallpaperController({ api, persistSettings, savedTuning: tuning, showToast });
 
+  const cleanRequestRef = useRef(0);
+
+  /** 清理名单异步加载：不阻塞首屏；并发请求只采纳最后一次发起的结果。 */
+  const loadCleanCandidates = useCallback((): void => {
+    cleanRequestRef.current += 1;
+    const requestId = cleanRequestRef.current;
+    void api.listCleanCandidates().then(
+      (list) => {
+        if (cleanRequestRef.current !== requestId) return;
+        applyCleanCandidates(list);
+        pruneSelection(list);
+      },
+      (error: unknown) => {
+        if (cleanRequestRef.current !== requestId) return;
+        markCleanCandidatesSettled();
+        showToast(`读取清理名单失败：${errorMessage(error)}`);
+      },
+    );
+  }, [api, applyCleanCandidates, markCleanCandidatesSettled, pruneSelection, showToast]);
+
   /** 扫描完成后的数据刷新：保留当前视图与搜索词；剪掉已不存在的清理名单勾选。 */
   const refreshData = useCallback(async (): Promise<void> => {
-    const [ov, diskList, appList, categoryList, cleanList] = await Promise.all([
+    const [ov, diskList, appList, categoryList] = await Promise.all([
       api.getOverview(),
       api.listDisks(),
       api.listApps(),
       api.listCategories(),
-      api.listCleanCandidates(),
     ]);
     applySnapshot({
       overview: ov,
       disks: diskList,
       apps: appList,
       categories: categoryList,
-      cleanCandidates: cleanList,
     });
-    pruneSelection(cleanList);
     await loadDiskCategories(diskList);
     markReady();
     clearLoadError();
-  }, [api, applySnapshot, clearLoadError, loadDiskCategories, markReady, pruneSelection]);
+    loadCleanCandidates();
+  }, [api, applySnapshot, clearLoadError, loadDiskCategories, loadCleanCandidates, markReady]);
 
   /** 「其他已用」手动归类变化后刷新总览/分类/磁盘占比（后台执行，不阻塞对话框）。 */
   const handleCategoriesChanged = useCallback((): void => {
@@ -158,13 +172,14 @@ export default function App({ api: providedApi }: AppProps = {}) {
           void api.showMainWindow?.().catch(() => undefined);
         });
       });
+      // 清理名单读取较慢且首屏不依赖它：启动即并行请求，完成后再更新列表与勾选状态。
+      loadCleanCandidates();
       try {
-        const [ov, diskList, appList, categoryList, cleanList, wallpaperResult] = await Promise.all([
+        const [ov, diskList, appList, categoryList, wallpaperResult] = await Promise.all([
           api.getOverview(),
           api.listDisks(),
           api.listApps(),
           api.listCategories(),
-          api.listCleanCandidates(),
           api.listWallpapers().then(
             (list) => ({ ok: true as const, list }),
             () => ({ ok: false as const }),
@@ -179,9 +194,7 @@ export default function App({ api: providedApi }: AppProps = {}) {
           disks: diskList,
           apps: appList,
           categories: categoryList,
-          cleanCandidates: cleanList,
         });
-        resetSelection();
         await loadDiskCategories(diskList);
         if (cancelled) return;
 
@@ -202,10 +215,10 @@ export default function App({ api: providedApi }: AppProps = {}) {
     applyBootSettings,
     applySnapshot,
     initializeWallpaper,
+    loadCleanCandidates,
     loadDiskCategories,
     markError,
     markReady,
-    resetSelection,
   ]);
 
   const { scanning, scanProgress, handleRescan } = useScanController({ api, refreshData, showToast });
@@ -426,6 +439,7 @@ export default function App({ api: providedApi }: AppProps = {}) {
             {view === 'list' ? (
               <CleanListView
                 candidates={cleanCandidates}
+                loading={!cleanCandidatesLoaded}
                 selectedPaths={selectedPaths}
                 exporting={exporting}
                 previews={previews}

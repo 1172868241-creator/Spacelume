@@ -239,11 +239,9 @@ pub fn summarize(
             }
         }
         store.with_conn(|conn| {
-            conn.execute(
-                "DELETE FROM roll WHERE g=?1 AND n=?2",
-                params![generation, dir],
-            )?;
-            conn.execute(
+            conn.prepare_cached("DELETE FROM roll WHERE g=?1 AND n=?2")?
+                .execute(params![generation, dir])?;
+            conn.prepare_cached(
                 "INSERT INTO roll(g,n,t,bytes,logical,files)
 SELECT ?1,?2,t,sum(bytes),sum(logical),sum(files) FROM (
  SELECT bill t,bytes,logical,1 files FROM entry INDEXED BY by_parent WHERE g=?1 AND p=?2 AND bill>0
@@ -251,8 +249,8 @@ SELECT ?1,?2,t,sum(bytes),sum(logical),sum(files) FROM (
  SELECT r.t,r.bytes,r.logical,r.files FROM entry c INDEXED BY by_parent CROSS JOIN roll r ON r.g=c.g AND r.n=c.n
  WHERE c.g=?1 AND c.p=?2 AND c.folder=1
 ) GROUP BY t;",
-                params![generation, dir],
-            )?;
+            )?
+            .execute(params![generation, dir])?;
             Ok(())
         })?;
         if sw.elapsed() >= Duration::from_millis(240) {

@@ -9,10 +9,10 @@
 //! - 全量遍历采用显式栈深度优先：先处理父目录的直接子项，再把未跳过的子目录压栈；
 //!   子目录展开失败（非根）时追加一条只带 `id`/`skip` 的行，由 `populate` 写成
 //!   `UPDATE entry SET skip=...`。
-//! - `populate` 的生产者/消费者：生产者按 2048 行一批交给有界队列（5 批），
+//! - `populate` 的生产者/消费者：生产者按 8192 行一批交给有界队列（3 批），
 //!   消费者逐批落库并每 ~220ms 回报进度；取消或写库失败时生产者停止，已写入的批次保留
 //!   （新代在 `head` 发布前不可见，失败整体由上层丢弃/重建）。
-//! - 批写：`populate` 使用 `Store::insert_entry_batch`，每个 2048 行批次一个短事务提交
+//! - 批写：`populate` 使用 `Store::insert_entry_batch`，每个 8192 行批次一个短事务提交
 //!   （事务更短、更小；新代发布语义不变）。子目录展开失败的 skip 更新对 `entry` 表逐条
 //!   `UPDATE`。
 //! - `read_marker` 的读取方式：先 `ntfs::open_with` 复核身份与最终路径，再用 std
@@ -42,12 +42,12 @@ use crate::store::{Store, check_storage};
 use crate::win::ntfs::{self, DiskItem, FileFact};
 use crate::win::{CancelToken, NtfsBatch, VolumeInfo};
 
-/// 批量属性读取的行数。
-const BATCH_ROWS: usize = 256;
+/// 批量属性读取的行数（每块交给同目录并行核验，块越大线程创建越少）。
+const BATCH_ROWS: usize = 2048;
 /// 生产者交给消费者的批次行数。
-const POPULATE_ROWS: usize = 2048;
+const POPULATE_ROWS: usize = 8192;
 /// 有界队列容量（批数）。
-const POPULATE_QUEUE: usize = 5;
+const POPULATE_QUEUE: usize = 3;
 /// 并行属性读取的最小项数。
 const PARALLEL_MIN: usize = 48;
 
@@ -131,7 +131,7 @@ impl TreeReader {
         })
     }
 
-    /// 并行度：顺序/可移动/需核验最终路径时为 1；否则 CPU 核数 / 3，限制在 1..=2。
+    /// 并行度：顺序/可移动/需核验最终路径时为 1；否则 CPU 核数 / 4，限制在 1..=4。
     fn worker_parallelism(&self) -> i32 {
         if self.sequential || self.disk.removable || self.verify_final_paths {
             1
@@ -139,7 +139,7 @@ impl TreeReader {
             let cpus = std::thread::available_parallelism()
                 .map(|n| n.get())
                 .unwrap_or(1);
-            i32::try_from(cpus / 3).unwrap_or(1).clamp(1, 2)
+            i32::try_from(cpus / 4).unwrap_or(1).clamp(1, 4)
         }
     }
 
@@ -248,7 +248,20 @@ impl TreeReader {
             }
             start = end;
         }
-        if ntfs::try_tag(&dir) != folder.key {
+        // 批读成功时复用保留的目录句柄复核身份，省去一次重新打开；无句柄时回退按路径核对。
+        let same = if from_metadata {
+            match full_metadata
+                .as_ref()
+                .or(local_metadata.as_ref())
+                .and_then(|meta| meta.parent_matches_key(&folder.key))
+            {
+                Some(same) => same,
+                None => ntfs::try_tag(&dir) == folder.key,
+            }
+        } else {
+            ntfs::try_tag(&dir) == folder.key
+        };
+        if !same {
             return Err(io_other("枚举期间目录已变化。"));
         }
         Ok(rows)

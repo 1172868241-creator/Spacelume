@@ -104,6 +104,35 @@ pub fn insert_entry(conn: &Connection, generation: i64, row: &EntryRow) -> Resul
     Ok(())
 }
 
+/// 批量写入同一代的条目行：整批复用一条预编译语句，`search_alias` 逐行计算。
+///
+/// 调用方负责把这些写入包在同一个事务里（[`Store::insert_entry_batch`] 已保证）。
+pub fn insert_entries(conn: &Connection, generation: i64, rows: &[EntryRow]) -> Result<()> {
+    let mut stmt = conn.prepare_cached(INSERT_ENTRY_SQL)?;
+    for row in rows {
+        let alias = SearchText::alias(&row.name);
+        stmt.execute(params![
+            generation,
+            row.id,
+            row.parent,
+            row.depth,
+            row.name,
+            row.key,
+            i64::from(row.folder()),
+            row.directory,
+            row.bytes,
+            row.logical,
+            row.changed,
+            row.links,
+            row.flags,
+            row.skip,
+            row.marker,
+            alias,
+        ])?;
+    }
+    Ok(())
+}
+
 const DECISION_SQL: &str = "INSERT INTO decision(g,kind,owner,title,role,why,related,origin) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)";
 
 /// 写入一条归属依据并返回新行的 rowid。
@@ -131,6 +160,15 @@ const ASSIGN_SQL: &str = "UPDATE entry SET tag=?1,bill=?1 WHERE g=?2 AND n=?3";
 pub fn assign_entry(conn: &Connection, generation: i64, id: i64, tag: i64) -> Result<()> {
     conn.prepare_cached(ASSIGN_SQL)?
         .execute(params![tag, generation, id])?;
+    Ok(())
+}
+
+/// 批量写回同一代条目的归属索引，整批复用一条预编译语句。
+pub fn assign_entries(conn: &Connection, generation: i64, updates: &[(i64, i64)]) -> Result<()> {
+    let mut stmt = conn.prepare_cached(ASSIGN_SQL)?;
+    for &(id, tag) in updates {
+        stmt.execute(params![tag, generation, id])?;
+    }
     Ok(())
 }
 

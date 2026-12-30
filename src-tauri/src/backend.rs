@@ -20,6 +20,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use spacelume_core::SpacelumeError;
@@ -65,6 +66,51 @@ enum Backend {
     Unavailable { message: String },
 }
 
+/// 启动最早期并行预打开的数据库：在创建 WebView / Tauri 窗口的同时后台执行 `Store::open`，
+/// 在 `setup` 里由 [`BackendState::initialize`] 接管结果（已就绪则直接构造扫描引擎）。
+pub struct DatabasePreload {
+    /// 解析出的数据库路径；`None` 表示无法确定数据目录。
+    database: Option<PathBuf>,
+    /// 后台打开任务结果；`None` 表示未启动（缺路径或线程创建失败，初始化时回退同步打开）。
+    open: Option<JoinHandle<Result<Store, String>>>,
+    /// 预打开开始时刻，用于 backend-init 耗时日志。
+    started: Instant,
+}
+
+impl DatabasePreload {
+    /// 立即解析数据库路径并在后台线程开始 `Store::open`（失败消息已映射为中文）。
+    pub fn spawn() -> Self {
+        let started = Instant::now();
+        let Some(database) = default_database_path() else {
+            return Self {
+                database: None,
+                open: None,
+                started,
+            };
+        };
+        let path = database.clone();
+        let open = match std::thread::Builder::new()
+            .name("spacelume-db-preload".to_owned())
+            .spawn(move || open_store(&path))
+        {
+            Ok(handle) => Some(handle),
+            Err(error) => {
+                tracing::warn!(
+                    kind = "database-preload",
+                    error = %error,
+                    "启动数据库预打开线程失败，改在后端初始化线程中打开"
+                );
+                None
+            }
+        };
+        Self {
+            database: Some(database),
+            open,
+            started,
+        }
+    }
+}
+
 fn lock_ready(lock: &Mutex<()>) -> MutexGuard<'_, ()> {
     match lock.lock() {
         Ok(guard) => guard,
@@ -77,8 +123,8 @@ impl BackendState {
     ///
     /// 无法确定数据目录时同步标记为不可用；系统线程创建失败时回退为同步打开（功能保持可用）。
     /// 失败不 panic：记录 `tracing::warn`（只写错误文本，不写完整路径）并保存中文错误。
-    pub fn initialize(app: &AppHandle) -> Self {
-        let Some(database) = default_database_path() else {
+    pub fn initialize(app: &AppHandle, preload: DatabasePreload) -> Self {
+        let Some(database) = preload.database.clone() else {
             tracing::warn!(
                 kind = "database-path",
                 "无法确定应用数据目录（项目内 date 目录），数据功能不可用"
@@ -108,8 +154,17 @@ impl BackendState {
         let worker_app = app.clone();
         let worker_database = database.clone();
         let task = move || {
-            let started = Instant::now();
-            let result = open_backend(&worker_database, &worker_app);
+            let started = preload.started;
+            let result = match preload.open {
+                Some(handle) => match handle.join() {
+                    Ok(Ok(store)) => backend_from_store(store, &worker_app),
+                    Ok(Err(message)) => Backend::Unavailable { message },
+                    Err(_) => Backend::Unavailable {
+                        message: format!("{DATABASE_OPEN_FAILED_PREFIX}本地索引打开线程异常终止。"),
+                    },
+                },
+                None => open_backend(&worker_database, &worker_app),
+            };
             {
                 // 写入结果时持锁，等待方在同一把锁上检查谓词，避免丢失唤醒。
                 let _guard = lock_ready(&worker.ready_lock);
@@ -202,10 +257,10 @@ impl BackendState {
     }
 }
 
-/// 打开数据库并构造常驻扫描引擎（在后台初始化线程或线程创建失败的回退路径中调用）。
-fn open_backend(database: &Path, app: &AppHandle) -> Backend {
-    let store = match Store::open(database) {
-        Ok(store) => store,
+/// 打开数据库并把错误映射为面向用户的中文消息（失败只记日志，不写完整路径）。
+fn open_store(database: &Path) -> Result<Store, String> {
+    match Store::open(database) {
+        Ok(store) => Ok(store),
         Err(error) => {
             let message = format!("{DATABASE_OPEN_FAILED_PREFIX}{}", command_error(error));
             tracing::warn!(
@@ -213,9 +268,13 @@ fn open_backend(database: &Path, app: &AppHandle) -> Backend {
                 error = %message,
                 "打开本地数据库失败，数据功能不可用"
             );
-            return Backend::Unavailable { message };
+            Err(message)
         }
-    };
+    }
+}
+
+/// 由已打开的 Store 构造常驻扫描引擎。
+fn backend_from_store(store: Store, app: &AppHandle) -> Backend {
     let observer: ScanObserver = {
         let app = app.clone();
         Arc::new(move |event| emit_scan_event(&app, event))
@@ -225,6 +284,14 @@ fn open_backend(database: &Path, app: &AppHandle) -> Backend {
         ScanEngineConfig::real().with_observer(observer),
     ));
     Backend::Ready { engine }
+}
+
+/// 打开数据库并构造常驻扫描引擎（在后台初始化线程或线程创建失败的回退路径中调用）。
+fn open_backend(database: &Path, app: &AppHandle) -> Backend {
+    match open_store(database) {
+        Ok(store) => backend_from_store(store, app),
+        Err(message) => Backend::Unavailable { message },
+    }
 }
 
 /// 用独立只读连接执行一次查询或导出：每次调用新开 [`ReadStore`]（只读连接 + `BEGIN DEFERRED`

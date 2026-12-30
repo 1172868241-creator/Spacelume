@@ -6,6 +6,8 @@ import { formatGibValue } from '../lib/format';
 
 export interface CleanListViewProps {
   candidates: readonly CleanCandidate[];
+  /** 清理名单仍在后台读取时显示加载态，避免误显示为空名单。 */
+  loading: boolean;
   selectedPaths: ReadonlySet<string>;
   exporting: boolean;
   /** 已加载的缩略图/音频封面（路径 → PNG data URL）；缺省显示占位图标。 */
@@ -28,6 +30,7 @@ export interface CleanListViewProps {
  */
 export function CleanListView({
   candidates,
+  loading,
   selectedPaths,
   exporting,
   previews,
@@ -52,7 +55,11 @@ export function CleanListView({
   return (
     <section className="view" data-view="list">
       <PageHeader title="清理名单" subtitle="勾选想清理的项目，导出 CSV 名单——文件还在原地，怎么处理由你决定" />
-      {candidates.length > 0 ? (
+      {loading ? (
+        <div className="card">
+          <div className="empty">正在读取清理名单…</div>
+        </div>
+      ) : candidates.length > 0 ? (
         <>
           <div className="clean-actions">{exportButton}</div>
           <div className="card">

@@ -398,8 +398,12 @@ fn try_read_and_confirm_on_synthetic_directory() {
             // 文件名不存在 → 查询失败 → false。
             assert!(!batch.confirm("missing-xyz.txt", &candidate));
         }
+        // 保留的父目录句柄可直接复核目录身份，无需重新按路径打开。
+        assert_eq!(batch.parent_matches_key(&key), Some(true));
+        assert_eq!(batch.parent_matches_key("bad-key"), Some(false));
         // dispose 之后 confirm 不可用；再次 try_read 也仍然可用（句柄重新打开）。
         batch.dispose();
+        assert_eq!(batch.parent_matches_key(&key), None);
         if let Some(candidate) = items.iter().find_map(|i| i.batch_fact.clone()) {
             assert!(!batch.confirm("hello.txt", &candidate));
         }

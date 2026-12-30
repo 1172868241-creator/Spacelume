@@ -35,6 +35,9 @@ fn theme_background_color(theme: Theme) -> Color {
 fn main() {
     logging::init();
     configure_webview_data_folder();
+    // 在创建 WebView2 / Tauri 窗口之前就开始后台打开本地数据库（含 quick_check），
+    // 与窗口构建并行；init 线程在 setup 时接管结果并尽早进入可查询状态。
+    let database_preload = backend::DatabasePreload::spawn();
     tracing::info!(
         kind = "startup",
         version = env!("CARGO_PKG_VERSION"),
@@ -101,7 +104,7 @@ fn main() {
 
             // 数据层与常驻扫描引擎：打开本地 DB 失败只记日志并保存错误（不 panic、不用假数据），
             // 之后查询 / `rescan` 命令返回该中文错误。
-            let backend = BackendState::initialize(app.handle());
+            let backend = BackendState::initialize(app.handle(), database_preload);
             // 不在 Rust setup 里直接开扫：Tauri 的 emit 不排队，首轮 scan://done 可能在 WebView
             // 完成监听注册之前发出而丢失。前端 App 订阅成功后调用 rescan(false) 触发首轮刷新
             //（首启无索引由引擎内部全量发现，已有索引走增量）；命令只入队、立即返回。

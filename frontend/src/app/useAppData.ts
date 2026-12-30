@@ -18,7 +18,6 @@ export interface AppDataSnapshot {
   disks: DiskInfo[];
   apps: AppSummary[];
   categories: CategoryShare[];
-  cleanCandidates: CleanCandidate[];
 }
 
 export interface AppDataController {
@@ -30,8 +29,14 @@ export interface AppDataController {
   categories: CategoryShare[];
   diskCategories: Record<string, DiskCategory[]>;
   cleanCandidates: CleanCandidate[];
-  /** 整体写入一次查询结果（依次更新 overview、disks、apps、categories、cleanCandidates）。 */
+  /** 清理名单是否已经完成过至少一次加载（成功或失败都算已结束）。 */
+  cleanCandidatesLoaded: boolean;
+  /** 整体写入一次查询结果（依次更新 overview、disks、apps、categories）。 */
   applySnapshot(snapshot: AppDataSnapshot): void;
+  /** 写入后台加载完成的清理名单并标记已加载。 */
+  applyCleanCandidates(list: CleanCandidate[]): void;
+  /** 清理名单加载失败：保留现有名单并结束加载态。 */
+  markCleanCandidatesSettled(): void;
   /** 取每块在线盘的分类拆分（get_disk_categories）；单盘失败只让该盘分类为空。 */
   loadDiskCategories(diskList: readonly DiskInfo[]): Promise<void>;
   /** 启动完成 / 刷新完成：主区进入 ready。 */
@@ -52,13 +57,22 @@ export function useAppData(api: SpacelumeApi): AppDataController {
   const [categories, setCategories] = useState<CategoryShare[]>([]);
   const [diskCategories, setDiskCategories] = useState<Record<string, DiskCategory[]>>({});
   const [cleanCandidates, setCleanCandidates] = useState<CleanCandidate[]>([]);
+  const [cleanCandidatesLoaded, setCleanCandidatesLoaded] = useState(false);
 
   const applySnapshot = useCallback((snapshot: AppDataSnapshot): void => {
     setOverview(snapshot.overview);
     setDisks(snapshot.disks);
     setApps(snapshot.apps);
     setCategories(snapshot.categories);
-    setCleanCandidates(snapshot.cleanCandidates);
+  }, []);
+
+  const applyCleanCandidates = useCallback((list: CleanCandidate[]): void => {
+    setCleanCandidates(list);
+    setCleanCandidatesLoaded(true);
+  }, []);
+
+  const markCleanCandidatesSettled = useCallback((): void => {
+    setCleanCandidatesLoaded(true);
   }, []);
 
   /** 取每块在线盘的分类拆分（get_disk_categories）；单盘失败只让该盘分类为空。 */
@@ -103,7 +117,10 @@ export function useAppData(api: SpacelumeApi): AppDataController {
     categories,
     diskCategories,
     cleanCandidates,
+    cleanCandidatesLoaded,
     applySnapshot,
+    applyCleanCandidates,
+    markCleanCandidatesSettled,
     loadDiskCategories,
     markReady,
     markError,

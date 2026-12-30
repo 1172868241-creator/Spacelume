@@ -1,7 +1,7 @@
 //! 全量 update 落库与只读查询门面契约：快照/发布副本、硬链接计费、
 //! 分类汇总、文件分页、搜索、browse_page 与 large_items 参数校验。
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use crate::classify::Kind;
 use crate::error::SpacelumeError;
@@ -538,4 +538,60 @@ fn dir_key_of(store: &Store, dir: &str) -> String {
             )?)
         })
         .expect("目录身份")
+}
+
+#[test]
+fn cleanup_removes_obsolete_generations_and_preserves_head() {
+    let store = Store::open_in_memory().expect("打开内存库");
+    store
+        .with_conn(|conn| {
+            for g in [1, 2, 3] {
+                conn.execute(
+                    "INSERT INTO scan(g,vol,root,full) VALUES(?1,?2,'C:\\',1)",
+                    params![g, if g == 3 { "D:" } else { "C:" }],
+                )?;
+                conn.execute(
+                    "INSERT INTO entry(g,n,p,depth,name,k,folder,dir,bytes,logical,changed,links,flags,search_alias) \
+                     VALUES(?1,1,0,0,'C:\\','root',1,'C:\\',NULL,NULL,0,1,0,'')",
+                    params![g],
+                )?;
+                conn.execute(
+                    "INSERT INTO roll(g,n,t,bytes,logical,files) VALUES(?1,1,0,10,10,1)",
+                    params![g],
+                )?;
+            }
+            conn.execute("INSERT INTO head(vol,g) VALUES('C:',2)", [])?;
+            Ok(())
+        })
+        .expect("写入两代索引");
+
+    store
+        .drop_obsolete_generations(&CancelToken::new())
+        .expect("清理过期代");
+
+    let (scans, entries, rolls, head): (Vec<i64>, Vec<i64>, Vec<i64>, Option<i64>) = store
+        .with_conn(|conn| {
+            let scans = conn
+                .prepare("SELECT g FROM scan ORDER BY g")?
+                .query_map([], |r| r.get::<_, i64>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let entries = conn
+                .prepare("SELECT DISTINCT g FROM entry ORDER BY g")?
+                .query_map([], |r| r.get::<_, i64>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let rolls = conn
+                .prepare("SELECT DISTINCT g FROM roll ORDER BY g")?
+                .query_map([], |r| r.get::<_, i64>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let head = conn
+                .query_row("SELECT g FROM head WHERE vol='C:'", [], |r| r.get(0))
+                .optional()?;
+            Ok((scans, entries, rolls, head))
+        })
+        .expect("核对清理结果");
+
+    assert_eq!(scans, vec![2]);
+    assert_eq!(entries, vec![2]);
+    assert_eq!(rolls, vec![2]);
+    assert_eq!(head, Some(2));
 }

@@ -555,22 +555,34 @@ describe('Spacelume 主界面', () => {
     });
   });
 
-  it('启动：设置先到即应用主题（不等慢查询），两帧后请求显示主窗口', async () => {
+  it('启动：主题与首屏不等待慢查询，清理名单后台补齐且不阻塞总览', async () => {
     const demo = createDemoApi();
     const showMainWindow = vi.fn(async (): Promise<void> => undefined);
-    const gate: { release: (() => void) | null } = { release: null };
-    const slow = new Promise<never[]>((resolve) => {
-      gate.release = () => resolve([]);
+    const overviewGate: { release: (() => void) | null } = { release: null };
+    const overviewBlock = new Promise<void>((resolve) => {
+      overviewGate.release = () => resolve();
+    });
+    const cleanGate: { release: (() => void) | null } = { release: null };
+    const cleanBlock = new Promise<void>((resolve) => {
+      cleanGate.release = () => resolve();
+    });
+    const listCleanCandidates = vi.fn(async () => {
+      await cleanBlock;
+      return demo.listCleanCandidates();
     });
     const api: SpacelumeApi = {
       ...demo,
       getSettings: vi.fn(async () => ({ ...(await demo.getSettings()), theme: 'light' as const })),
-      listCleanCandidates: vi.fn(() => slow),
+      getOverview: vi.fn(async () => {
+        await overviewBlock;
+        return demo.getOverview();
+      }),
+      listCleanCandidates,
       showMainWindow,
     };
     render(<App api={api} />);
 
-    // 数据查询仍挂起（加载屏可见），但主题已按设置先行应用为浅色。
+    // 首屏数据仍挂起（加载屏可见），但主题已按设置先行应用为浅色。
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
     expect(screen.getByText('正在读取分析结果…')).toBeTruthy();
     // 两帧绘制后请求后端显示主窗口（此时数据仍未返回）。
@@ -578,11 +590,23 @@ describe('Spacelume 主界面', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(screen.getByText('正在读取分析结果…')).toBeTruthy();
 
+    // 首屏数据返回即可进入总览，不等清理名单慢查询。
     await act(async () => {
-      gate.release?.();
+      overviewGate.release?.();
     });
     expect(await screen.findByRole('heading', { level: 1, name: '总览' })).toBeTruthy();
     expect(showMainWindow).toHaveBeenCalledTimes(1);
+    expect(listCleanCandidates).toHaveBeenCalledTimes(1);
+
+    // 清理名单还没返回时，清理页显示加载态而不是误报空名单。
+    fireEvent.click(screen.getByRole('button', { name: '清理名单' }));
+    expect(await screen.findByRole('heading', { level: 1, name: '清理名单' })).toBeTruthy();
+    expect(screen.getByText('正在读取清理名单…')).toBeTruthy();
+
+    await act(async () => {
+      cleanGate.release?.();
+    });
+    expect(await screen.findByRole('checkbox', { name: /C:\\Windows\\Temp/ })).toBeTruthy();
   });
 
   it('清理名单：整行勾选、合计、全选/半选与导出调用边界（未选提示、已选传 paths）', async () => {

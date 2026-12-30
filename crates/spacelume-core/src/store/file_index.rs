@@ -38,7 +38,7 @@ use super::accounting::account;
 use super::db::{Store, invalid_data, io_other, recoverable};
 use super::index_reconciler::TreeSource;
 use super::index_sql::{drop_old, head as sql_head, mark_dirty as sql_mark_dirty};
-use super::index_writes::{EntryRow, insert_entry};
+use super::index_writes::EntryRow;
 
 mod events;
 mod generation;
@@ -222,6 +222,30 @@ impl Store {
         self.with_conn(|conn| drop_old(conn, volume, token))
     }
 
+    /// 清理所有不在 `head` 的过期索引代（发布新代后旧 head、失败/被取消的不可见代遗留）。
+    ///
+    /// 需要写者互斥：删除分批事务必须与其它写事务串行；调用方用取消令牌中断时，
+    /// 已删除的批次保留，剩余部分由下次清理继续。
+    pub fn drop_obsolete_generations(&self, token: &CancelToken) -> Result<()> {
+        let _lease = self.lock_writer(token)?;
+        let volumes: Vec<String> = self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT vol FROM scan WHERE g NOT IN (SELECT g FROM head) ORDER BY vol",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })?;
+        for volume in volumes {
+            token.check()?;
+            self.with_conn(|conn| drop_old(conn, &volume, token))?;
+        }
+        Ok(())
+    }
+
     /// 清理快照已不再包含的无主卷在索引库里的全部残留：
     /// `head` / `dirty` / `review_log` + 该卷所有代的 `entry`/`roll`/`package_root`/`decision`/`scan`。
     /// `keep` 是当前快照里的卷 Id 集合（大小写不敏感）；同盘符交替插拔的其它盘虽然离线
@@ -270,12 +294,7 @@ impl Store {
         }
         self.with_conn(|conn| {
             conn.execute_batch("BEGIN IMMEDIATE")?;
-            let body = (|| -> Result<()> {
-                for row in rows {
-                    insert_entry(conn, generation, row)?;
-                }
-                Ok(())
-            })();
+            let body = super::index_writes::insert_entries(conn, generation, rows);
             match body {
                 Ok(()) => {
                     conn.execute_batch("COMMIT")?;

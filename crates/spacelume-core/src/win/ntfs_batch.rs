@@ -131,6 +131,16 @@ impl NtfsBatch {
         self.parent = None;
     }
 
+    /// 用保留下来的父目录句柄复核目录身份是否仍为 `key`；没有保留句柄时返回 `None`。
+    pub fn parent_matches_key(&self, key: &str) -> Option<bool> {
+        let parent = self.parent.as_ref()?;
+        Some(
+            ntfs::fact_handle(parent, "")
+                .map(|fact| fact.folder() && fact.tag_key() == key)
+                .unwrap_or(false),
+        )
+    }
+
     /// 批量读取一个目录的项，并保留父目录句柄以支持后续 `confirm`。
     ///
     /// 返回 `Ok(Some(items))` 表示可走批读快速路径；`Ok(None)` 表示不适用/失败，调用方回退流式枚举；

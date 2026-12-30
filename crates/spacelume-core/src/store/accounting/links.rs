@@ -19,7 +19,7 @@ fn touched_keys(store: &Store) -> Result<Vec<String>> {
     loop {
         let page: Vec<String> = store.with_conn(|conn| {
             let mut stmt =
-                conn.prepare("SELECT k FROM touched WHERE k>?1 ORDER BY k LIMIT 1024")?;
+                conn.prepare_cached("SELECT k FROM touched WHERE k>?1 ORDER BY k LIMIT 1024")?;
             let rows = stmt.query_map(params![after], |r| r.get::<_, String>(0))?;
             let mut out = Vec::new();
             for row in rows {
@@ -51,6 +51,44 @@ struct LinkRow {
     links: i64,
 }
 
+/// 一条硬链接行的待写回字段（`bill`/最新属性同步）。
+struct LinkUpdate {
+    id: i64,
+    parent: i64,
+    charge: i64,
+    bytes: i64,
+    logical: i64,
+    changed: i64,
+    links: i64,
+}
+
+/// 在一个短连接闭包内批量写回待更新的链接行，并登记需要重算的父目录。
+fn flush_link_updates(store: &Store, generation: i64, updates: &mut Vec<LinkUpdate>) -> Result<()> {
+    if updates.is_empty() {
+        return Ok(());
+    }
+    let batch = std::mem::take(updates);
+    store.with_conn(|conn| {
+        let mut update = conn.prepare_cached(
+            "UPDATE entry SET bill=?2,bytes=?3,logical=?4,changed=?5,links=?6 WHERE g=?1 AND n=?7",
+        )?;
+        let mut work = conn.prepare_cached("INSERT OR IGNORE INTO work VALUES(?1,0)")?;
+        for row in &batch {
+            update.execute(params![
+                generation,
+                row.charge,
+                row.bytes,
+                row.logical,
+                row.changed,
+                row.links,
+                row.id
+            ])?;
+            work.execute(params![row.parent])?;
+        }
+        Ok(())
+    })
+}
+
 /// 对 `touched` 里的文件身份检查硬链接：同卷同身份多条路径只在一个主路径（`n` 最小）上记
 /// `bill`，共享归属或同归属直接沿用；属性同步为最新一条路径的属性；返回根目录汇总是否受影响。
 pub(super) fn resolve_links(
@@ -64,17 +102,18 @@ pub(super) fn resolve_links(
     let mut root_changed = false;
     if all {
         store.with_conn(|conn| {
-            conn.execute(
+            conn.prepare_cached(
                 "INSERT OR IGNORE INTO touched SELECT k FROM entry INDEXED BY by_identity WHERE g=?1 AND k<>'' GROUP BY k HAVING count(*)>1",
-                params![generation],
-            )?;
+            )?
+            .execute(params![generation])?;
             Ok(())
         })?;
     }
+    let mut pending: Vec<LinkUpdate> = Vec::new();
     for key in touched_keys(store)? {
         token.check()?;
         let links: Vec<LinkRow> = store.with_conn(|conn| {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare_cached(
                 "SELECT n,p,tag,bytes,bill,changed,logical,links FROM entry INDEXED BY by_identity WHERE g=?1 AND k=?2 AND k<>'' AND folder=0 AND skip IS NULL ORDER BY n",
             )?;
             let rows = stmt.query_map(params![generation, key], |r| {
@@ -151,29 +190,23 @@ pub(super) fn resolve_links(
             {
                 continue;
             }
-            store.with_conn(|conn| {
-                conn.execute(
-                    "UPDATE entry SET bill=?2,bytes=?3,logical=?4,changed=?5,links=?6 WHERE g=?1 AND n=?7",
-                    params![
-                        generation,
-                        charge,
-                        latest.bytes,
-                        latest.logical,
-                        latest.changed,
-                        latest.links,
-                        link.id
-                    ],
-                )?;
-                conn.execute(
-                    "INSERT OR IGNORE INTO work VALUES(?1,0)",
-                    params![link.parent],
-                )?;
-                Ok(())
-            })?;
+            pending.push(LinkUpdate {
+                id: link.id,
+                parent: link.parent,
+                charge,
+                bytes: latest.bytes,
+                logical: latest.logical,
+                changed: latest.changed,
+                links: latest.links,
+            });
             if link.parent == 1 {
                 root_changed = true;
             }
         }
+        if pending.len() >= 2048 {
+            flush_link_updates(store, generation, &mut pending)?;
+        }
     }
+    flush_link_updates(store, generation, &mut pending)?;
     Ok(root_changed)
 }

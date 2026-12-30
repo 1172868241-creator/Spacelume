@@ -464,6 +464,7 @@ impl ScanEngine {
         };
         let result = execute_batch(&inner, request, &token, &send_progress);
         let elapsed_ms = (inner.config.clock)().saturating_sub(started).max(0);
+        let completed = matches!(&result, Ok(executed) if !executed.cancelled);
         let (done, cancelled, fatal) = match result {
             Ok(executed) => (
                 ScanDoneEvent {
@@ -500,6 +501,22 @@ impl ScanEngine {
             inner.emit(ScanEvent::Progress(event));
         }
         inner.emit(ScanEvent::Done(done.clone()));
+        // 扫描完成事件先送达前端；随后在后台同一工作线程清理过期索引代（旧 head、
+        // 失败/取消留下的不可见代）。清理期间仍占用 running 令牌：新刷新会取消它并快速退出。
+        if !cancelled && completed {
+            match inner.store.drop_obsolete_generations(&token) {
+                Ok(()) => {}
+                Err(err) if is_cancelled_error(&err) || token.is_cancelled() => {}
+                Err(err) => {
+                    let message = Info::short_error(&err);
+                    tracing::warn!(
+                        kind = "index-cleanup",
+                        error = %message,
+                        "清理过期索引代失败"
+                    );
+                }
+            }
+        }
         {
             let mut state = inner.lock_state();
             state.running = None;

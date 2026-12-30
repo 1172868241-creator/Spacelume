@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::win::CancelToken;
 
 use super::super::db::{Store, invalid_data};
-use super::super::index_writes::assign_entry;
+use super::super::index_writes::assign_entries;
 use super::assign_setup::ParentSnapshots;
 
 /// 读取单个目录节点的 `FolderFacts`（`p/dir/k/tag/marker` 列）及既有分类 tag。
@@ -27,10 +27,8 @@ pub(super) fn load_folder_entry(
     };
     let mut last_tag: i64 = 0;
     store.with_conn(|conn| {
-        conn.query_row(
-            "SELECT p,dir,k,tag,marker FROM entry WHERE g=?1 AND n=?2",
-            params![generation, id],
-            |r| {
+        conn.prepare_cached("SELECT p,dir,k,tag,marker FROM entry WHERE g=?1 AND n=?2")?
+            .query_row(params![generation, id], |r| {
                 folder.parent = r.get(0)?;
                 folder.path = r.get::<_, Option<String>>(1)?.unwrap_or_default();
                 folder.key = r.get(2)?;
@@ -39,8 +37,7 @@ pub(super) fn load_folder_entry(
                     folder.mark = mark;
                 }
                 Ok(())
-            },
-        )?;
+            })?;
         Ok(())
     })?;
     Ok((folder, last_tag))
@@ -104,7 +101,7 @@ pub(super) fn load_children(
         } else {
             "SELECT n,name,folder,marker,k,tag,bill FROM entry INDEXED BY by_parent WHERE g=?1 AND p=?2 AND skip IS NULL ORDER BY n"
         };
-        let mut stmt = conn.prepare(sql)?;
+        let mut stmt = conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params![generation, id])?;
         while let Some(r) = rows.next()? {
             if (children.len() & 255) == 0 {
@@ -142,10 +139,8 @@ pub(super) fn sync_protect_marker(
             None
         };
         store.with_conn(|conn| {
-            conn.execute(
-                "UPDATE entry SET marker=?3 WHERE g=?1 AND n=?2",
-                params![generation, id, marker],
-            )?;
+            conn.prepare_cached("UPDATE entry SET marker=?3 WHERE g=?1 AND n=?2")?
+                .execute(params![generation, id, marker])?;
             Ok(())
         })?;
     }
@@ -162,10 +157,8 @@ pub(super) fn sync_dir_tag(
 ) -> Result<()> {
     if dir_tag != last_tag {
         store.with_conn(|conn| {
-            conn.execute(
-                "UPDATE entry SET tag=?3 WHERE g=?1 AND n=?2",
-                params![generation, id, dir_tag],
-            )?;
+            conn.prepare_cached("UPDATE entry SET tag=?3 WHERE g=?1 AND n=?2")?
+                .execute(params![generation, id, dir_tag])?;
             Ok(())
         })?;
     }
@@ -192,6 +185,8 @@ pub(super) fn apply_child_decisions(
     children: &[IndexedChild],
     steps: &mut u64,
 ) -> Result<()> {
+    let mut updates: Vec<(i64, i64)> = Vec::new();
+    let mut touched: Vec<&str> = Vec::new();
     for child in children {
         if child.folder {
             continue;
@@ -212,17 +207,23 @@ pub(super) fn apply_child_decisions(
             return Err(invalid_data("未生成文件分类。"));
         }
         if child.tag != tag || (all && child.bill != tag) {
-            store.with_conn(|conn| {
-                assign_entry(conn, generation, child.id, tag)?;
-                if !all {
-                    conn.execute(
-                        "INSERT OR IGNORE INTO touched VALUES(?1)",
-                        params![child.key],
-                    )?;
-                }
-                Ok(())
-            })?;
+            updates.push((child.id, tag));
+            if !all {
+                touched.push(child.key.as_str());
+            }
         }
+    }
+    if !updates.is_empty() {
+        store.with_conn(|conn| {
+            assign_entries(conn, generation, &updates)?;
+            if !all {
+                let mut stmt = conn.prepare_cached("INSERT OR IGNORE INTO touched VALUES(?1)")?;
+                for key in &touched {
+                    stmt.execute(params![key])?;
+                }
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
