@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppData } from './app/useAppData';
+import { useCacheFolders } from './app/useCacheFolders';
 import { useAppDrawer } from './app/useAppDrawer';
 import { useAppIcons } from './app/useAppIcons';
 import { useCleanSelection } from './app/useCleanSelection';
@@ -85,6 +86,12 @@ export default function App({ api: providedApi }: AppProps = {}) {
   const { previews, request: requestPreview } = useFilePreviews(api, cleanCandidatePaths);
   const { selectedPaths, exporting, toggleSelected, toggleAllClean, handleExportClean, pruneSelection } =
     useCleanSelection({ api, cleanCandidates, showToast });
+  const {
+    folders: cacheFolders,
+    loading: cacheFoldersLoading,
+    error: cacheFoldersError,
+    reload: reloadCacheFolders,
+  } = useCacheFolders(api, phase === 'ready' && view === 'list', overview?.scanned_at ?? '');
   const {
     wallpapers,
     currentWallpaperId,
@@ -448,6 +455,10 @@ export default function App({ api: providedApi }: AppProps = {}) {
                 onToggle={toggleSelected}
                 onToggleAll={toggleAllClean}
                 onExport={handleExportClean}
+                cacheFolders={cacheFolders}
+                cacheLoading={cacheFoldersLoading}
+                cacheError={cacheFoldersError}
+                onReloadCacheFolders={reloadCacheFolders}
               />
             ) : null}
             {view === 'collections' ? (

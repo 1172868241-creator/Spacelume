@@ -225,6 +225,24 @@ pub struct CleanCandidate {
     pub note: String,
 }
 
+/// 纯缓存文件夹候选项（`list_cache_folders`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
+pub struct CacheFolder {
+    /// 文件夹绝对路径（已归一化）。
+    pub path: String,
+    /// 文件夹下所有已计费文件的字节合计。
+    pub bytes: u64,
+    /// 文件夹下文件数（按索引 `roll` 汇总）。
+    pub files: u64,
+    /// 类型标签：`临时目录` / `浏览器 / WebView 缓存` / `包管理器 / 构建缓存` /
+    /// `应用 / 项目缓存`。
+    pub kind: String,
+    /// 判定依据与清理提示（不含文件名；只读检测，不删除任何文件）。
+    pub note: String,
+}
+
 // ===========================================================================
 // 查询门面实现（M4）：只读 `store::ReadStore`，不写 DB、不读真实磁盘（`ReadStore::open` 除外）
 // ===========================================================================
@@ -660,6 +678,12 @@ pub fn list_files_query(store: &ReadStore, query: &FileListQuery<'_>) -> Result<
 pub fn list_clean_candidates(store: &ReadStore) -> Result<Vec<CleanCandidate>> {
     load_snapshot(store)?;
     crate::scan::clean::list_candidates(store)
+}
+
+/// 纯缓存文件夹候选（委托 `scan::clean::list_cache_folders`；只读索引快照，不访问磁盘文件）。
+pub fn list_cache_folders(store: &ReadStore) -> Result<Vec<CacheFolder>> {
+    load_snapshot(store)?;
+    crate::scan::clean::list_cache_folders(store)
 }
 
 #[cfg(test)]

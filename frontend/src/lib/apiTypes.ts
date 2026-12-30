@@ -6,6 +6,7 @@ import type {
   AppDetail,
   AppKind,
   AppSummary,
+  CacheFolder,
   CategoryDirRow,
   CategoryShare,
   ManualCategoryTargets,
@@ -117,6 +118,8 @@ export interface SpacelumeApi {
   getHistory(days: HistoryDays): Promise<HistoryReport>;
   getDiskCategories(drive: string): Promise<DiskCategory[]>;
   listCleanCandidates(): Promise<CleanCandidate[]>;
+  /** 只读检测纯缓存文件夹（索引快照，不读取/删除用户文件）。 */
+  listCacheFolders(): Promise<CacheFolder[]>;
   /** 返回 true 表示已导出，false 表示用户取消保存对话框（不弹成功提示）。 */
   exportCleanList(paths: string[]): Promise<boolean>;
   /** 触发后台刷新（立即返回，进度/完成通过 scan://* 事件）。 */

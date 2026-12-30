@@ -32,7 +32,8 @@ use spacelume_core::collections::{CollectionCandidate, CollectionDetail, Collect
 use spacelume_core::history::HistoryReport;
 use spacelume_core::ipc::{Settings, WindowSettings};
 use spacelume_core::query::{
-    AppDetail, AppSummary, CategoryShare, CleanCandidate, DiskCategory, DiskInfo, Overview,
+    AppDetail, AppSummary, CacheFolder, CategoryShare, CleanCandidate, DiskCategory, DiskInfo,
+    Overview,
 };
 use spacelume_core::references::ReferenceReport;
 use spacelume_core::relations::{RelationGraph, RelationRef};
@@ -341,6 +342,15 @@ pub fn list_clean_candidates(
     backend::with_read_store(
         state.database_path()?,
         spacelume_core::query::list_clean_candidates,
+    )
+}
+
+/// 纯缓存文件夹候选（只读索引快照；不读取/删除用户文件，仅说明可手动打开的位置）。
+#[tauri::command(async)]
+pub fn list_cache_folders(state: State<'_, BackendState>) -> Result<Vec<CacheFolder>, String> {
+    backend::with_read_store(
+        state.database_path()?,
+        spacelume_core::query::list_cache_folders,
     )
 }
 

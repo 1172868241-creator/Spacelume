@@ -127,6 +127,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// 输出纯缓存文件夹候选（只读，不删除任何文件）
+    CacheFolders {
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// 查看空间占用的历史变化（只读；分类/一级目录/应用的增减）
     History {
         /// 时间窗口（天）：7、30 或 90
@@ -256,6 +262,16 @@ fn execute_with_database(
                 json,
                 &candidates,
                 |items| render::render_clean(items.as_slice()),
+                out,
+            )
+        }
+        Command::CacheFolders { json } => {
+            let store = open_read_store(db_path.as_deref())?;
+            let folders = query::list_cache_folders(&store).map_err(|err| err.to_string())?;
+            emit_output(
+                json,
+                &folders,
+                |items| render::render_cache_folders(items.as_slice()),
                 out,
             )
         }

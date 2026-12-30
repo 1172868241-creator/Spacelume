@@ -11,6 +11,7 @@ export type { AppKind } from './AppKind';
 export type { AppLocation } from './AppLocation';
 export type { AppLocationBrief } from './AppLocationBrief';
 export type { AppSummary } from './AppSummary';
+export type { CacheFolder } from './CacheFolder';
 export type { CategoryShare } from './CategoryShare';
 export type { CleanCandidate } from './CleanCandidate';
 export type { CollectionCandidate } from './CollectionCandidate';

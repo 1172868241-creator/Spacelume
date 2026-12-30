@@ -4,6 +4,7 @@ import App from './App';
 import {
   createDemoApi,
   demoWallpapers,
+  type CacheFolder,
   type Overview,
   type Settings,
   type SpacelumeApi,
@@ -666,6 +667,62 @@ describe('Spacelume 主界面', () => {
     expect(selectAll.getAttribute('aria-checked')).toBe('false');
     expect(summary()).toBe('已选 0 项 · 0.00 GiB');
     expect(document.querySelectorAll('.clean-item[aria-checked="true"]')).toHaveLength(0);
+  });
+
+  it('清理名单页：纯缓存文件夹标签显示检测中、列表与打开位置入口', async () => {
+    const demo = createDemoApi();
+    let release: ((folders: CacheFolder[]) => void) | null = null;
+    const pending = new Promise<CacheFolder[]>((resolve) => {
+      release = resolve;
+    });
+    const listCacheFolders = vi.fn<SpacelumeApi['listCacheFolders']>(() => pending);
+    const openInFileManager = vi.fn(async (_path: string): Promise<void> => undefined);
+    const api: SpacelumeApi = { ...demo, listCacheFolders, openInFileManager };
+    await renderApp(api);
+
+    fireEvent.click(screen.getByRole('button', { name: '清理名单' }));
+    expect(await screen.findByRole('heading', { level: 1, name: '清理名单' })).toBeTruthy();
+    await waitFor(() => expect(listCacheFolders).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('tab', { name: '纯缓存文件夹' }));
+    expect(screen.getByRole('tab', { name: '纯缓存文件夹' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('正在检测纯缓存文件夹…')).toBeTruthy();
+
+    const folders = await demo.listCacheFolders();
+    await act(async () => {
+      release?.(folders);
+    });
+    expect(await screen.findByText('C:\\Users\\Alice\\AppData\\Local\\Temp')).toBeTruthy();
+    expect(screen.getByText(/共 3 个文件夹/)).toBeTruthy();
+    expect(screen.getAllByText('临时目录').length).toBeGreaterThan(0);
+    const row = screen.getByText('C:\\Users\\Alice\\AppData\\Local\\Temp').closest('.cache-folder-row');
+    if (!(row instanceof HTMLElement)) throw new Error('缺少缓存文件夹行');
+    fireEvent.click(within(row).getByRole('button', { name: '在文件管理器中打开所在位置' }));
+    await waitFor(() => {
+      expect(openInFileManager).toHaveBeenCalledWith('C:\\Users\\Alice\\AppData\\Local\\Temp');
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: '清理候选' }));
+    expect(screen.getByRole('tab', { name: '清理候选' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('C:\\Windows\\Temp')).toBeTruthy();
+  });
+
+  it('清理名单页：纯缓存文件夹读取失败显示错误并可重试', async () => {
+    const demo = createDemoApi();
+    const folders = await demo.listCacheFolders();
+    const listCacheFolders = vi
+      .fn<SpacelumeApi['listCacheFolders']>()
+      .mockRejectedValueOnce(new Error('数据库读取失败'))
+      .mockResolvedValueOnce(folders);
+    const api: SpacelumeApi = { ...demo, listCacheFolders };
+    await renderApp(api);
+    fireEvent.click(screen.getByRole('button', { name: '清理名单' }));
+    await screen.findByRole('heading', { level: 1, name: '清理名单' });
+    fireEvent.click(screen.getByRole('tab', { name: '纯缓存文件夹' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText(/读取缓存文件夹失败：数据库读取失败/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('C:\\Users\\Alice\\AppData\\Local\\Temp')).toBeTruthy();
+    expect(listCacheFolders).toHaveBeenCalledTimes(2);
   });
 
   it('重新扫描（示例模式）只提示不执行；首次读取失败展示错误态与重新扫描入口', async () => {

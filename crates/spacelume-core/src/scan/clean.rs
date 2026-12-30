@@ -69,6 +69,9 @@
 //! 2. DB 读取层：[`list_candidates`]（只读 [`ReadStore`] 快照）；
 //! 3. CSV 导出层：[`export_csv`]（校验 → 选取 → [`render_csv`] → 原子写）。
 
+mod cache_folders;
+pub use cache_folders::list_cache_folders;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

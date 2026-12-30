@@ -6,6 +6,7 @@ import type {
   AppDetail,
   AppKind,
   AppSummary,
+  CacheFolder,
   CategoryDirRow,
   CategoryShare,
   CleanCandidate,
@@ -176,6 +177,9 @@ export function createTauriApi(): SpacelumeApi {
     },
     listCleanCandidates(): Promise<CleanCandidate[]> {
       return tauriInvoke<CleanCandidate[]>('list_clean_candidates');
+    },
+    listCacheFolders(): Promise<CacheFolder[]> {
+      return tauriInvoke<CacheFolder[]>('list_cache_folders');
     },
     async exportCleanList(paths: string[]): Promise<boolean> {
       // 前端弹保存对话框（plugin-dialog save），后端只校验路径并写 CSV

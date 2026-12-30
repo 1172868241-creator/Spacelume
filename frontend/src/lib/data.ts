@@ -36,6 +36,7 @@ export type {
   AppLocation,
   AppLocationBrief,
   AppSummary,
+  CacheFolder,
   CategoryShare,
   CategoryAppRow,
   CategoryDirRow,
@@ -76,7 +77,16 @@ export type {
 
 export type { DataMode, HistoryDays, RelationLinkAction, ScanHandlers, SpacelumeApi } from './apiTypes';
 
-export { MIB, appGlyph, demoAppDetails, demoApps, demoCategories, demoCleanCandidates, demoDisks } from './demoData';
+export {
+  MIB,
+  appGlyph,
+  demoAppDetails,
+  demoApps,
+  demoCacheFolders,
+  demoCategories,
+  demoCleanCandidates,
+  demoDisks,
+} from './demoData';
 
 export type { BuiltinWallpaperDef } from './demoWallpapers';
 export { BUILTIN_WALLPAPER_DEFS, DEFAULT_WALLPAPER_ID, SOLID_WALLPAPER_ID, demoWallpapers } from './demoWallpapers';

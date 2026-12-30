@@ -6,6 +6,7 @@ import type {
   AppDetail,
   AppKind,
   AppSummary,
+  CacheFolder,
   CategoryShare,
   CleanCandidate,
   DiskCategory,
@@ -29,6 +30,7 @@ import {
   DEMO_USED_GIB,
   demoAppDetails,
   demoApps,
+  demoCacheFolders,
   demoCategories,
   demoCleanCandidates,
   demoDisks,
@@ -105,6 +107,9 @@ export function createDemoApi(): SpacelumeApi {
     },
     async listCleanCandidates(): Promise<CleanCandidate[]> {
       return demoCleanCandidates();
+    },
+    async listCacheFolders(): Promise<CacheFolder[]> {
+      return demoCacheFolders();
     },
     async exportCleanList(paths: string[]): Promise<boolean> {
       const wanted = new Set(paths);

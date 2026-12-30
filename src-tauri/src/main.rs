@@ -193,6 +193,7 @@ fn main() {
             commands::get_history,
             commands::get_disk_categories,
             commands::list_clean_candidates,
+            commands::list_cache_folders,
             commands::export_clean_list,
             commands::list_manual_category_targets,
             commands::list_manual_category_children,

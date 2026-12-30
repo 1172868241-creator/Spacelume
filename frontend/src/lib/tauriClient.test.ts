@@ -168,6 +168,10 @@ describe('Tauri 数据源（M6 联调边界）', () => {
     mocks.invoke.mockResolvedValueOnce([]);
     await api.listCleanCandidates();
     expect(mocks.invoke).toHaveBeenLastCalledWith('list_clean_candidates');
+
+    mocks.invoke.mockResolvedValueOnce([]);
+    await api.listCacheFolders();
+    expect(mocks.invoke).toHaveBeenLastCalledWith('list_cache_folders');
   });
 
   it('rescan / settings：full 布尔与 settings 对象整体覆盖', async () => {

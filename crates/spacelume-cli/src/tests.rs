@@ -71,6 +71,11 @@ fn simple_query_commands_parse() {
 
     let cli = Cli::try_parse_from(["spacelume-cli", "clean", "--json"]).expect("解析 clean --json");
     assert!(matches!(cli.command, Command::Clean { json: true }));
+    let cli = Cli::try_parse_from(["spacelume-cli", "cache-folders"]).expect("解析 cache-folders");
+    assert!(matches!(cli.command, Command::CacheFolders { json: false }));
+    let cli = Cli::try_parse_from(["spacelume-cli", "cache-folders", "--json"])
+        .expect("解析 cache-folders --json");
+    assert!(matches!(cli.command, Command::CacheFolders { json: true }));
 
     let cli = Cli::try_parse_from(["spacelume-cli", "history"]).expect("解析 history 默认值");
     assert!(matches!(

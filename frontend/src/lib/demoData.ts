@@ -3,7 +3,16 @@
  * 从 data.ts 拆出；公开的 demo* 函数经 `src/lib/data.ts` 重新导出。
  */
 import { GIB } from './format';
-import type { AppDetail, AppKind, AppSummary, CategoryShare, CleanCandidate, DiskCategory, DiskInfo } from './bindings';
+import type {
+  AppDetail,
+  AppKind,
+  AppSummary,
+  CacheFolder,
+  CategoryShare,
+  CleanCandidate,
+  DiskCategory,
+  DiskInfo,
+} from './bindings';
 export const MIB = 1024 * 1024;
 
 /** GiB → bytes（四舍五入到整数）。示例数据用 GiB 读数构造，展示时换算回 GiB。 */
@@ -287,5 +296,32 @@ export function demoCleanCandidates(): CleanCandidate[] {
     { path: 'G:\\Downloads\\旧安装包', bytes: gib(12.4), note: '下载 · 超过 6 个月未修改' },
     { path: 'E:\\Cache\\pip', bytes: gib(1.2), note: '包缓存' },
     { path: 'E:\\Cache\\npm', bytes: gib(0.8), note: '包缓存' },
+  ];
+}
+
+/** 示例纯缓存文件夹（3 行）。 */
+export function demoCacheFolders(): CacheFolder[] {
+  return [
+    {
+      path: 'C:\\Users\\Alice\\AppData\\Local\\Temp',
+      bytes: gib(3.8),
+      files: 1200,
+      kind: '临时目录',
+      note: '目录名命中临时目录（Temp）；删除后由程序按需重建，请先关闭占用它的程序',
+    },
+    {
+      path: 'C:\\Users\\Alice\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Cache',
+      bytes: gib(0.9),
+      files: 300,
+      kind: '浏览器 / WebView 缓存',
+      note: '目录名/位置命中浏览器或 WebView 缓存；删除后对应应用会按需重建',
+    },
+    {
+      path: 'D:\\Projects\\app\\.cache',
+      bytes: gib(0.4),
+      files: 80,
+      kind: '应用 / 项目缓存',
+      note: '目录名命中缓存目录；仅按名称与位置判断，删除前请确认该目录不含需要保留的数据',
+    },
   ];
 }

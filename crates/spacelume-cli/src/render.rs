@@ -7,7 +7,8 @@
 use spacelume_core::history::{HistoryChange, HistoryReport};
 use spacelume_core::ipc::{ScanDoneEvent, ScanProgressEvent, ScanState};
 use spacelume_core::query::{
-    AppDetail, AppSummary, CategoryShare, CleanCandidate, DiskDetail, DiskInfo, FilePage, Overview,
+    AppDetail, AppSummary, CacheFolder, CategoryShare, CleanCandidate, DiskDetail, DiskInfo,
+    FilePage, Overview,
 };
 
 const KIB: u64 = 1024;
@@ -291,6 +292,27 @@ pub(crate) fn render_clean(candidates: &[CleanCandidate]) -> String {
             format_bytes(candidate.bytes),
             candidate.note,
             candidate.path
+        ));
+    }
+    out.trim_end().to_owned()
+}
+
+/// 纯缓存文件夹候选（只读列表）。
+pub(crate) fn render_cache_folders(folders: &[CacheFolder]) -> String {
+    if folders.is_empty() {
+        return "纯缓存文件夹：无（只读列出，不会删除任何文件）。".to_owned();
+    }
+    let mut out = format!(
+        "纯缓存文件夹（共 {} 个；只读列出，不会删除任何文件）：\n",
+        folders.len()
+    );
+    for folder in folders {
+        out.push_str(&format!(
+            "  {}  [{}]  {} 个文件  {}\n",
+            format_bytes(folder.bytes),
+            folder.kind,
+            folder.files,
+            folder.path
         ));
     }
     out.trim_end().to_owned()
