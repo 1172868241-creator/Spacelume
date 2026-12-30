@@ -3,6 +3,7 @@
 use super::*;
 use crate::category_labels::set_manual_category;
 use crate::model::models::{Snapshot, Volume};
+use crate::model::time::utc_day;
 use crate::store::Store;
 use crate::test_support::TempDir;
 use crate::win::CancelToken;

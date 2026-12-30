@@ -19,6 +19,7 @@ use crate::error::{Result, SpacelumeError};
 use crate::model::models::Snapshot;
 use crate::model::paths;
 use crate::store::db::{ReadStore, Store};
+use crate::store::index_queries::escape_like;
 use crate::store::index_sql;
 use crate::win::ntfs::now_ticks;
 
@@ -806,19 +807,5 @@ fn candidate_query(exact_path_match: bool) -> String {
 }
 
 /// 转义 LIKE 通配符，使 `%`、`_`、`\` 按字面量匹配（配合 `ESCAPE '\'`）。
-fn escape_like(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '\\' | '%' | '_' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            other => out.push(other),
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests;

@@ -9,6 +9,7 @@
 //! - `search_text`：名称查找的 Unicode 折叠键、包含判定与 SQLite 别名/模式；
 //! - `startup_state`：启动时的快照/偏好加载与后台卷读取（`StartupState` / `StartupVolumes`）；
 //! - `cancel`：协作式取消信号（`CancelFlag` / `OperationCancelled`）；
+//! - `time`：UTC 时间转换辅助（Unix 秒、100ns tick、FILETIME、公历日期与 ISO-8601 文本）；
 //! - `ci`：大小写不敏感的 `CiMap` / `CiSet` 与比较、前缀/后缀/包含工具，供 classify/store/scan 复用；
 //! - `paths`：纯字符串 Windows 路径工具（判定、归一化、拼接、文件名/扩展名/目录名）。
 //!
@@ -24,6 +25,7 @@ pub mod paths;
 pub mod search_order;
 pub mod search_text;
 pub mod startup_state;
+pub mod time;
 
 pub use app_purpose::AppPurpose;
 pub use cancel::{CancelFlag, OperationCancelled};

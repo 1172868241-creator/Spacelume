@@ -10,14 +10,13 @@
 //!   盘符根、盘符根下第 6 级及更深目录拒绝。
 //!   「照片」「视频」「音乐」「AI 模型」「数据文件」等固定分类对全部目录与应用生效。
 
-use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use crate::classify::Kind;
 use crate::error::{Result, SpacelumeError};
+use crate::model::time::unix_now;
 use crate::store::db::{ReadStore, Store};
 
 /// 可手动选择的固定分类（固定 13 类中排除兜底的「其他已用」）。
@@ -126,13 +125,6 @@ impl ManualRules {
     }
 }
 
-fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| i64::try_from(duration.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
-}
-
 fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
     let found: Option<i64> = conn
         .query_row(
@@ -223,7 +215,7 @@ pub(crate) fn normalize_dir_rule_path(input: &str) -> Result<(String, String)> {
             "手动分类最多支持第 {MAX_DIR_DEPTH} 级目录（如 E:\\SteamLibrary\\steamapps\\common\\游戏），不支持更深的目录。"
         )));
     }
-    Ok((trimmed_end.to_lowercase(), trimmed_end.to_owned()))
+    Ok((normalized_dir_key(trimmed_end), trimmed_end.to_owned()))
 }
 
 /// 校验应用规则标识：去首尾空白后非空、不含控制字符、长度受限。返回 `(规范化键, 显示标识)`。
@@ -303,7 +295,7 @@ pub fn set_manual_category(store: &Store, scope: &str, key: &str, category: &str
             )));
         }
     };
-    let stamp = now_secs();
+    let stamp = unix_now();
     store.begin_immediate()?;
     let result = store.with_conn(|conn| {
         if clearing {

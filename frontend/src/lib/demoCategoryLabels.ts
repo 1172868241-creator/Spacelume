@@ -5,7 +5,13 @@
  */
 import type { SpacelumeApi } from './apiTypes';
 import type { CategoryAppRow, CategoryDirRow, ManualCategoryTargets } from './bindings';
-import { ASSIGNABLE_CATEGORIES, MAX_MANUAL_DIR_DEPTH, manualDirDepth, normalizeDirKey } from './categoryLabels';
+import {
+  ASSIGNABLE_CATEGORIES,
+  MAX_MANUAL_DIR_DEPTH,
+  isValidManualDirPath,
+  manualDirDepth,
+  normalizeDirKey,
+} from './categoryLabels';
 import { GIB, MIB } from './format';
 
 interface DemoDirSeed {
@@ -127,11 +133,6 @@ const DEMO_APPS: readonly DemoAppSeed[] = [
   { id: 'steam:999', name: '演示游戏', bytes: 2 * GIB, autoCategory: '游戏' },
 ];
 
-function isValidDirPath(path: string): boolean {
-  const depth = manualDirDepth(path);
-  return depth >= 1 && depth <= MAX_MANUAL_DIR_DEPTH;
-}
-
 function findSeed(path: string): DemoDirSeed | undefined {
   const key = normalizeDirKey(path);
   const walk = (seeds: readonly DemoDirSeed[]): DemoDirSeed | undefined => {
@@ -200,7 +201,7 @@ export function createDemoCategoryLabels(): Pick<
         throw new Error(`不支持的手动分类：${next}。`);
       }
       if (scope === 'dir') {
-        if (!isValidDirPath(key)) {
+        if (!isValidManualDirPath(key)) {
           throw new Error(
             `手动分类最多支持盘符根下第 1 至第 ${MAX_MANUAL_DIR_DEPTH} 级目录（如 G:\\data 或 E:\\SteamLibrary\\steamapps\\common\\游戏）。`,
           );

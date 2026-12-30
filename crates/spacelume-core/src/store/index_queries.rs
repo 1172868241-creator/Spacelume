@@ -669,6 +669,29 @@ pub struct CategoryDirBucket {
     pub files: i64,
 }
 
+fn category_dir_bucket(row: &rusqlite::Row<'_>) -> rusqlite::Result<CategoryDirBucket> {
+    Ok(CategoryDirBucket {
+        depth: row.get(0)?,
+        path: row.get(1)?,
+        kind: row.get(2)?,
+        owner: row.get(3)?,
+        bytes: row.get(4)?,
+        files: row.get(5)?,
+    })
+}
+
+fn collect_category_dir_buckets<P: rusqlite::Params>(
+    stmt: &mut rusqlite::Statement<'_>,
+    params: P,
+) -> Result<Vec<CategoryDirBucket>> {
+    let rows = stmt.query_map(params, category_dir_bucket)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
 /// 单卷一级/二级目录的归属桶（当前 `head` 代），按 `(节点, kind, owner)` 合并。
 ///
 /// 依赖 `entry` 的 `by_level` 部分索引（`folder=1`）与 `roll` 主键前缀 `(g,n)`。
@@ -679,21 +702,7 @@ pub fn category_dir_buckets(conn: &Connection, volume: &str) -> Result<Vec<Categ
          JOIN roll r ON r.g=e.g AND r.n=e.n JOIN decision d ON d.g=r.g AND d.t=r.t \
          WHERE h.vol=?1 GROUP BY e.n,e.depth,e.dir,d.kind,d.owner",
     )?;
-    let rows = stmt.query_map(params![volume], |r| {
-        Ok(CategoryDirBucket {
-            depth: r.get(0)?,
-            path: r.get(1)?,
-            kind: r.get(2)?,
-            owner: r.get(3)?,
-            bytes: r.get(4)?,
-            files: r.get(5)?,
-        })
-    })?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row?);
-    }
-    Ok(out)
+    collect_category_dir_buckets(&mut stmt, params![volume])
 }
 
 /// 单卷指定父目录的直接子目录归属桶（当前 `head` 代）：`parent_key` 为规范化小写路径
@@ -713,21 +722,7 @@ pub fn category_dir_children_buckets(
          JOIN roll r ON r.g=e.g AND r.n=e.n JOIN decision d ON d.g=r.g AND d.t=r.t \
          WHERE h.vol=?1 GROUP BY e.n,e.depth,e.dir,d.kind,d.owner",
     )?;
-    let rows = stmt.query_map(params![volume, parent_key], |r| {
-        Ok(CategoryDirBucket {
-            depth: r.get(0)?,
-            path: r.get(1)?,
-            kind: r.get(2)?,
-            owner: r.get(3)?,
-            bytes: r.get(4)?,
-            files: r.get(5)?,
-        })
-    })?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row?);
-    }
-    Ok(out)
+    collect_category_dir_buckets(&mut stmt, params![volume, parent_key])
 }
 
 /// 单卷指定目录规则路径的归属桶（当前 `head` 代）：只查第 1–5 级目录中命中
@@ -751,19 +746,10 @@ pub fn category_rule_dir_buckets(
     )?;
     let mut out = Vec::new();
     for key in rule_keys {
-        let rows = stmt.query_map(params![volume, key], |r| {
-            Ok(CategoryDirBucket {
-                depth: r.get(0)?,
-                path: r.get(1)?,
-                kind: r.get(2)?,
-                owner: r.get(3)?,
-                bytes: r.get(4)?,
-                files: r.get(5)?,
-            })
-        })?;
-        for row in rows {
-            out.push(row?);
-        }
+        out.extend(collect_category_dir_buckets(
+            &mut stmt,
+            params![volume, key],
+        )?);
     }
     Ok(out)
 }
@@ -819,7 +805,7 @@ pub struct FilePageResult {
     pub items: Vec<FileRecord>,
 }
 
-fn escape_like(value: &str) -> String {
+pub(crate) fn escape_like(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 4);
     for c in value.chars() {
         match c {

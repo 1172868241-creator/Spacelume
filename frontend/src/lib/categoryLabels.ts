@@ -30,11 +30,17 @@ export function normalizeDirKey(path: string): string {
 
 /** 盘符根下目录层级（`G:\data` → 1；非法路径返回 0）。 */
 export function manualDirDepth(path: string): number {
-  const unified = path.trim().replace(/\//g, '\\').replace(/\\+$/, '');
-  if (!/^[A-Za-z]:\\/.test(unified)) return 0;
+  const unified = normalizeDirKey(path);
+  if (!/^[a-z]:\\/.test(unified)) return 0;
   const segments = unified.slice(3).split('\\');
   if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) return 0;
   return segments.length;
+}
+
+/** 是否为可手动分类的有效目录路径（盘符根下第 1 至第 5 级目录，无非法段）。 */
+export function isValidManualDirPath(path: string): boolean {
+  const depth = manualDirDepth(path);
+  return depth >= 1 && depth <= MAX_MANUAL_DIR_DEPTH;
 }
 
 /** 盘符根下第 1–5 级目录的中文层级名（`1` → 一级，…，`5` → 五级）。 */

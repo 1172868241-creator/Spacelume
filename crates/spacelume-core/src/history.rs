@@ -7,13 +7,12 @@
 //! - 历史按记录当时的分类口径保存（含当时生效的手动改分类规则），之后改规则不回改旧快照；
 //! - 扫描引擎在未取消的批次结束后调用 [`record_after_scan`]，失败只由调用方记警告日志。
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::error::{Result, SpacelumeError};
+use crate::model::time::{unix_now, utc_day};
 use crate::query::{self, AppListQuery};
 use crate::store::db::{ReadStore, Store};
 
@@ -101,33 +100,6 @@ impl SnapshotSample {
             (DIM_APP, &self.apps),
         ]
     }
-}
-
-/// 由 Unix 秒得到 UTC 日期 `YYYY-MM-DD`。
-fn utc_day(unix_secs: i64) -> String {
-    let (year, month, day) = civil_from_days(unix_secs.div_euclid(DAY_SECS));
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
-/// 自 1970-01-01 起的天数 → 公历 (年, 月, 日)。
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    (if month <= 2 { year + 1 } else { year }, month, day)
-}
-
-fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 fn to_i64(bytes: u64) -> i64 {
@@ -225,7 +197,7 @@ fn collect_sample(read: &ReadStore) -> Result<Option<SnapshotSample>> {
 
 /// 扫描完成后记录快照：失败只由调用方记警告日志，不影响扫描结果。
 pub fn record_after_scan(store: &Store) -> Result<bool> {
-    record_snapshot(store, now_unix())
+    record_snapshot(store, unix_now())
 }
 
 /// 记录一份当前空间的聚合快照（`captured_at = now`，Unix 秒）。

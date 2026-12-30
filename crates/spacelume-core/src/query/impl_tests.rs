@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::model::models::{Installed, Volume};
+use crate::model::time::{filetime_to_unix_seconds, iso8601_from_ticks, ticks_to_unix_seconds};
 use crate::store::Store;
 use crate::test_support::TempDir;
 use crate::win::CancelToken;
