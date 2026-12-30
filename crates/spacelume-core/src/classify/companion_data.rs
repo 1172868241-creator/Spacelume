@@ -8,14 +8,17 @@
 //!   离线样本可显式提供同一测试根内的目录）。
 //! - 多条件里共享的子串匹配（`within(path, area)`）不区分大小写。
 
-use crate::model::ci::{CiMap, ci_eq, ends_with_ci, starts_with_ci};
+use crate::model::ci::{CiMap, ci_eq, contains_ci, ends_with_ci, starts_with_ci};
 use crate::model::models::Installed;
 
 use super::kind::Kind;
 use super::markers::identify;
 use super::ownership::{FolderFacts, IndexedChild, LocalClassifier, Ownership};
 
+mod appdata_links;
 mod rules;
+
+pub(super) use appdata_links::AppDataLinks;
 
 use rules::{CompanionAction, CompanionFacts, RULES};
 
@@ -152,6 +155,25 @@ fn unique_versioned(apps: &CiMap<Installed>, prefix: &str) -> Option<Installed> 
     }
 }
 
+/// 解析华硕奥创主应用：显示名精确为 `Armoury Crate`，且 id 或 package_family 含
+/// `ArmouryCrate` 的唯一非离线应用；同名子包（如 `ASUSAmbientHAL64_...`）不参与。
+fn armoury_crate_target(apps: &CiMap<Installed>) -> Option<Installed> {
+    let hits: Vec<&Installed> = apps
+        .values()
+        .filter(|a| {
+            !a.offline
+                && ci_eq(&a.name, "Armoury Crate")
+                && (contains_ci(&a.id, "ArmouryCrate")
+                    || contains_ci(&a.package_family, "ArmouryCrate"))
+        })
+        .take(2)
+        .collect();
+    if let [app] = hits.as_slice() {
+        return Some((*app).clone());
+    }
+    unique_exact(apps, &["ASUS Framework Service"])
+}
+
 impl LocalClassifier {
     /// 在离线应用被排除后按名称唯一匹配
     /// 伴随应用；`resolve`/`qq` 直接登记。
@@ -172,6 +194,31 @@ impl LocalClassifier {
         if let Some(qq) = self.qq.clone() {
             self.companion_apps.insert("QQ音乐", qq);
         }
+        if let Some(armoury) = armoury_crate_target(&self.apps) {
+            self.companion_apps.insert("Armoury Crate", armoury);
+        }
+        if let Some(rockstar) = unique_exact(&self.apps, &["Rockstar Games Launcher"]) {
+            self.companion_apps
+                .insert("Rockstar Games Launcher", rockstar);
+        }
+    }
+
+    /// 构建通用 AppData 应用数据别名索引（`register_companions` 之后调用，锚点已登记）。
+    pub(super) fn index_appdata_links(&mut self) {
+        appdata_links::index(self);
+    }
+
+    /// 通用 AppData 应用数据目录归属（`docs/scope.md` §4.16）；由 `detect_platform_stage`
+    /// 在全部专用/伴随/产品/已核实规则之后调用。
+    pub(super) fn link_appdata(
+        &self,
+        f: &mut FolderFacts,
+        parent: &FolderFacts,
+        rows: &[IndexedChild],
+        known: Option<&Ownership>,
+        upper: Option<&Ownership>,
+    ) -> bool {
+        appdata_links::try_link(self, f, parent, rows, known, upper)
     }
 
     /// 将当前目录登记为某产品的伴随目录（始终置保护位）。若上层是应用但 Owner 不同

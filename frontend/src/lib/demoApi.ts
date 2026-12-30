@@ -15,6 +15,7 @@ import type {
   Overview,
   Settings,
   WallpaperList,
+  WallpaperTuning,
 } from './bindings';
 import type { HistoryDays, ScanHandlers, SpacelumeApi } from './apiTypes';
 import { downloadCleanCsvInBrowser } from './csv';
@@ -35,7 +36,26 @@ import {
 } from './demoData';
 import { matchesAppQuery } from './demoQueries';
 import { DEFAULT_WALLPAPER_ID, demoWallpapers } from './demoWallpapers';
-import { readStored, THEME_STORAGE_KEY, WALLPAPER_STORAGE_KEY, writeStored } from './storage';
+import {
+  readStored,
+  THEME_STORAGE_KEY,
+  WALLPAPER_STORAGE_KEY,
+  WALLPAPER_TUNING_STORAGE_KEY,
+  writeStored,
+} from './storage';
+import { normalizeWallpaperTuning } from './wallpaper';
+
+/** 读取 localStorage 里的壁纸参数：缺省/坏 JSON/非对象 → 默认；字段级容错与 clamp 见 normalize。 */
+function readStoredTuning(): WallpaperTuning {
+  const raw = readStored(WALLPAPER_TUNING_STORAGE_KEY);
+  if (raw === null) return normalizeWallpaperTuning(undefined);
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return normalizeWallpaperTuning(parsed);
+  } catch {
+    return normalizeWallpaperTuning(undefined);
+  }
+}
 /**
  * 浏览器示例数据源：所有接口立即 resolve。主题 / 壁纸选择记忆在 localStorage（模拟 settings.json），
  * 壁纸 current 的最终权威仍由 `listWallpapers().current` 给出（无效标识回退默认）。
@@ -99,12 +119,14 @@ export function createDemoApi(): SpacelumeApi {
       return {
         theme: readStored(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark',
         wallpaper: readStored(WALLPAPER_STORAGE_KEY) ?? DEFAULT_WALLPAPER_ID,
+        wallpaper_tuning: readStoredTuning(),
         window: { width: 1500, height: 940 },
       };
     },
     async setSettings(settings: Settings): Promise<void> {
       writeStored(THEME_STORAGE_KEY, settings.theme === 'light' ? 'light' : 'dark');
       writeStored(WALLPAPER_STORAGE_KEY, settings.wallpaper);
+      writeStored(WALLPAPER_TUNING_STORAGE_KEY, JSON.stringify(normalizeWallpaperTuning(settings.wallpaper_tuning)));
     },
     async listWallpapers(): Promise<WallpaperList> {
       const items = demoWallpapers();

@@ -4,6 +4,7 @@
  */
 export const THEME_STORAGE_KEY = 'spacelume.theme';
 export const WALLPAPER_STORAGE_KEY = 'spacelume.wallpaper';
+export const WALLPAPER_TUNING_STORAGE_KEY = 'spacelume.wallpaper_tuning';
 
 export function readStored(key: string): string | null {
   if (typeof window === 'undefined') return null;

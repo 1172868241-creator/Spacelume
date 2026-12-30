@@ -435,6 +435,8 @@ pub struct LocalClassifier {
     pub(super) generated_names: CiMap<Installed>,
     // 伴随应用
     pub(super) companion_apps: CiMap<Installed>,
+    // 通用 AppData 应用数据目录绑定（安装身份派生别名与保护路径）
+    pub(super) appdata_links: super::companion_data::AppDataLinks,
     // OpenAI 桌面版与独立 CLI
     pub(super) desktop_openai: Option<Installed>,
     pub(super) standalone_cli: Option<Installed>,
@@ -557,6 +559,7 @@ impl LocalClassifier {
             qq: None,
             generated_names: CiMap::new(),
             companion_apps: CiMap::new(),
+            appdata_links: super::companion_data::AppDataLinks::default(),
             desktop_openai: None,
             standalone_cli: None,
             split_launchers: CiMap::new(),
@@ -605,6 +608,7 @@ impl LocalClassifier {
                 }
             }
         }
+        this.index_appdata_links();
         Ok(this)
     }
 
@@ -990,7 +994,7 @@ pub(super) fn kind_for_ext(ext: &str) -> &'static str {
 }
 
 /// 分类器版本标识，供 `store`/`scan` 层引用。
-pub const CLASSIFIER_EDITION: &str = "local-8.0.0";
+pub const CLASSIFIER_EDITION: &str = "local-8.2.0";
 
 #[cfg(test)]
 mod tests;

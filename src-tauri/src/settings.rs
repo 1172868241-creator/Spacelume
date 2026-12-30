@@ -4,9 +4,10 @@
 //! 本模块只放纯逻辑（接受任意路径、不依赖 Tauri 运行时），便于单测；Tauri 命令层见 `commands.rs`。
 //!
 //! 容错原则：读取时文件不存在、读不了、JSON 损坏或字段非法都**不报错阻塞启动**——
-//! 能纠正的纠正（窗口尺寸收进上下限、非法主题回退深色），不能纠正的整段用默认值；
-//! 原因只记日志，且只写文件名与原因，不写完整路径。壁纸标识是字符串就原样保留（即便指向的壁纸
-//! 已不存在），由 `list_wallpapers` 的 `current` 负责回退默认壁纸，这里不改写保存值。
+//! 能纠正的纠正（窗口尺寸收进上下限、非法主题回退深色、壁纸五项参数按契约回退默认或夹到范围），
+//! 不能纠正的整段用默认值；原因只记日志，且只写文件名/字段名与原因，不写完整路径。壁纸标识是
+//! 字符串就原样保留（即便指向的壁纸已不存在），由 `list_wallpapers` 的 `current` 负责回退默认
+//! 壁纸，这里不改写保存值。
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -17,7 +18,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use spacelume_core::ipc::{Settings, Theme, WindowSettings};
+use spacelume_core::ipc::{Settings, Theme, WallpaperTuning, WindowSettings};
 use spacelume_core::wallpapers::DEFAULT_WALLPAPER_ID;
 
 /// 默认主题：深色。
@@ -48,6 +49,7 @@ pub fn default_settings() -> Settings {
     Settings {
         theme: DEFAULT_THEME,
         wallpaper: DEFAULT_WALLPAPER_ID.to_owned(),
+        wallpaper_tuning: WallpaperTuning::default(),
         window: default_window(),
     }
 }
@@ -88,12 +90,80 @@ pub fn clamp_window(window: &WindowSettings) -> WindowSettings {
 }
 
 /// 写入前的规整：主题与壁纸原样保留（`Settings` 的 `theme` 已是枚举，壁纸标识由
-/// `list_wallpapers` 的 `current` 兜底）；窗口尺寸按上下限纠正后写盘。
+/// `list_wallpapers` 的 `current` 兜底）；壁纸五项参数逐字段夹到契约范围、负数回退默认
+/// （不合法项记字段名与原因，不写路径）；窗口尺寸按上下限纠正后写盘。
 pub fn prepare_for_save(settings: &Settings) -> Settings {
+    let wallpaper_tuning = clamp_tuning(&settings.wallpaper_tuning);
+    log_tuning_corrections(&settings.wallpaper_tuning, &wallpaper_tuning);
     Settings {
         theme: settings.theme,
         wallpaper: settings.wallpaper.clone(),
+        wallpaper_tuning,
         window: clamp_window(&settings.window),
+    }
+}
+
+/// 壁纸参数的夹取规则（与读取容错一致）：负数回退该项默认值，其余夹到 `[min, max]`。
+fn clamp_tuning_value(value: i32, default: i32, min: i32, max: i32) -> i32 {
+    if value < 0 {
+        default
+    } else {
+        value.clamp(min, max)
+    }
+}
+
+/// 把壁纸五项参数逐字段规整到契约范围（docs/scope.md §4.14）。
+pub fn clamp_tuning(tuning: &WallpaperTuning) -> WallpaperTuning {
+    let defaults = WallpaperTuning::default();
+    WallpaperTuning {
+        background_blur: clamp_tuning_value(
+            tuning.background_blur,
+            defaults.background_blur,
+            0,
+            24,
+        ),
+        frost: clamp_tuning_value(tuning.frost, defaults.frost, 0, 100),
+        glass_transparency: clamp_tuning_value(
+            tuning.glass_transparency,
+            defaults.glass_transparency,
+            0,
+            100,
+        ),
+        saturation: clamp_tuning_value(tuning.saturation, defaults.saturation, 50, 150),
+        edge_highlight: clamp_tuning_value(tuning.edge_highlight, defaults.edge_highlight, 0, 100),
+    }
+}
+
+/// 保存前规整发生改动时记 warn：只写字段标识与原因（clamped / invalid），不写路径。
+fn log_tuning_corrections(original: &WallpaperTuning, bounded: &WallpaperTuning) {
+    let fields = [
+        (
+            "wallpaper_tuning.background_blur",
+            original.background_blur,
+            bounded.background_blur,
+        ),
+        ("wallpaper_tuning.frost", original.frost, bounded.frost),
+        (
+            "wallpaper_tuning.glass_transparency",
+            original.glass_transparency,
+            bounded.glass_transparency,
+        ),
+        (
+            "wallpaper_tuning.saturation",
+            original.saturation,
+            bounded.saturation,
+        ),
+        (
+            "wallpaper_tuning.edge_highlight",
+            original.edge_highlight,
+            bounded.edge_highlight,
+        ),
+    ];
+    for (field, before, after) in fields {
+        if before != after {
+            let reason = if before < 0 { "invalid" } else { "clamped" };
+            tracing::warn!(field, reason, "壁纸参数不合法，已按契约范围纠正");
+        }
     }
 }
 
@@ -137,6 +207,8 @@ fn file_label(path: &Path) -> String {
 /// - `theme` 缺失或不是 `"dark"`/`"light"` → `dark`（非法主题一律回退深色）；
 /// - `wallpaper` 缺失或不是字符串 → 默认壁纸；是字符串就**原样保留**（即使指向的壁纸不存在，
 ///   由 `list_wallpapers` 的 `current` 负责回退，这里不改写，避免把旧标识悄悄抹掉）；
+/// - `wallpaper_tuning` 缺失或不是对象 → 五项全用默认值；对象内每个字段单独判定：
+///   缺失/非整数/负数 → 该项默认值；非负整数越界 → 夹到上/下限（原因记 `clamped`）；
 /// - `window` 缺失或不是对象 → 默认尺寸；`width`/`height` 必须是正整数：缺失/非整数/`0`/负数 →
 ///   用该项默认值，正整数但低于下限/高于上限 → 夹到 `[MIN, MAX]`；对象内其它字段忽略。
 pub fn sanitize(value: &Value) -> (Settings, Vec<String>) {
@@ -170,6 +242,60 @@ pub fn sanitize(value: &Value) -> (Settings, Vec<String>) {
         Some(_) => {
             issues.push("wallpaper:invalid".to_owned());
             defaults.wallpaper.clone()
+        }
+    };
+
+    let tuning_defaults = WallpaperTuning::default();
+    let wallpaper_tuning = match object.get("wallpaper_tuning") {
+        None => {
+            issues.push("wallpaper_tuning:missing".to_owned());
+            tuning_defaults
+        }
+        Some(Value::Object(tuning_object)) => WallpaperTuning {
+            background_blur: read_tuning_field(
+                tuning_object.get("background_blur"),
+                "wallpaper_tuning.background_blur",
+                tuning_defaults.background_blur,
+                0,
+                24,
+                &mut issues,
+            ),
+            frost: read_tuning_field(
+                tuning_object.get("frost"),
+                "wallpaper_tuning.frost",
+                tuning_defaults.frost,
+                0,
+                100,
+                &mut issues,
+            ),
+            glass_transparency: read_tuning_field(
+                tuning_object.get("glass_transparency"),
+                "wallpaper_tuning.glass_transparency",
+                tuning_defaults.glass_transparency,
+                0,
+                100,
+                &mut issues,
+            ),
+            saturation: read_tuning_field(
+                tuning_object.get("saturation"),
+                "wallpaper_tuning.saturation",
+                tuning_defaults.saturation,
+                50,
+                150,
+                &mut issues,
+            ),
+            edge_highlight: read_tuning_field(
+                tuning_object.get("edge_highlight"),
+                "wallpaper_tuning.edge_highlight",
+                tuning_defaults.edge_highlight,
+                0,
+                100,
+                &mut issues,
+            ),
+        },
+        Some(_) => {
+            issues.push("wallpaper_tuning:invalid".to_owned());
+            tuning_defaults
         }
     };
 
@@ -207,10 +333,40 @@ pub fn sanitize(value: &Value) -> (Settings, Vec<String>) {
         Settings {
             theme,
             wallpaper,
+            wallpaper_tuning,
             window,
         },
         issues,
     )
+}
+
+/// 解析单个壁纸参数：缺失/非整数（含小数、字符串、布尔、null）/负数 → 默认值；
+/// 非负整数越界 → 夹到 `[min, max]` 并记 `clamped`。
+fn read_tuning_field(
+    raw: Option<&Value>,
+    field: &str,
+    default: i32,
+    min: i32,
+    max: i32,
+    issues: &mut Vec<String>,
+) -> i32 {
+    let Some(raw) = raw else {
+        issues.push(format!("{field}:missing"));
+        return default;
+    };
+    match raw.as_u64() {
+        Some(number) => {
+            let bounded = number.clamp(min as u64, max as u64);
+            if bounded != number {
+                issues.push(format!("{field}:clamped"));
+            }
+            bounded as i32
+        }
+        None => {
+            issues.push(format!("{field}:invalid"));
+            default
+        }
+    }
 }
 
 /// 解析一个窗口维度：缺失/非整数/0/负数 → 默认值；正整数越界 → 夹到 `[min, max]`。

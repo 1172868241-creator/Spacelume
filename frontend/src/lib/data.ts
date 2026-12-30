@@ -70,6 +70,7 @@ export type {
   WallpaperItem,
   WallpaperKind,
   WallpaperList,
+  WallpaperTuning,
   WindowSettings,
 } from './bindings';
 

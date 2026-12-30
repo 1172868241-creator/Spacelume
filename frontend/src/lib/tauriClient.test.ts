@@ -183,6 +183,13 @@ describe('Tauri 数据源（M6 联调边界）', () => {
     const settings: Settings = {
       theme: 'light',
       wallpaper: 'builtin:your-name.jpg',
+      wallpaper_tuning: {
+        background_blur: 8,
+        frost: 60,
+        glass_transparency: 20,
+        saturation: 130,
+        edge_highlight: 75,
+      },
       window: { width: 1500, height: 940 },
     };
     mocks.invoke.mockResolvedValueOnce(undefined);

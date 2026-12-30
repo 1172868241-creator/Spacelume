@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { categories, colors, fonts, radius, wallpaperDefaults } from './tokens';
+import { categories, colors, fonts, radius, wallpaperDefaults, wallpaperTuning } from './tokens';
 
 const srcRoot = path.resolve(import.meta.dirname, '..');
 const tokensCssPath = path.join(srcRoot, 'styles/tokens.css');
@@ -106,6 +106,9 @@ describe('设计 token 唯一真源（tokens.ts → tokens.css）', () => {
       expect(norm(rootVars.get(key) ?? ''), `--${key}`).toBe(norm(value));
     }
     for (const [key, value] of Object.entries(wallpaperDefaults)) {
+      expect(norm(rootVars.get(key) ?? ''), `--${key}`).toBe(norm(value));
+    }
+    for (const [key, value] of Object.entries(wallpaperTuning)) {
       expect(norm(rootVars.get(key) ?? ''), `--${key}`).toBe(norm(value));
     }
   });

@@ -6,7 +6,7 @@
 //! [`CompanionAction`] 的独立变体表示，由 `companion_data.rs` 的 `apply_companion_action` 执行。
 
 use crate::classify::ownership::IndexedChild;
-use crate::classify::util::{is_decimal_digits, version_try_parse};
+use crate::classify::util::version_try_parse;
 use crate::classify::verified_companions::ClassificationAreas;
 use crate::model::ci::{ci_eq, contains_ci, starts_with_ci};
 use crate::model::paths;
@@ -128,6 +128,7 @@ pub(super) const RULES: &[fn(&CompanionFacts<'_>) -> Option<CompanionAction>] = 
     is_fenbi_student,
     is_mtool,
     is_maante_portable,
+    is_wechat_files,
     is_xwechat_files,
     is_tencent_files,
     is_qqnt_version,
@@ -144,6 +145,8 @@ pub(super) const RULES: &[fn(&CompanionFacts<'_>) -> Option<CompanionAction>] = 
     is_workbuddy_workspace,
     is_pycharm_data,
     is_blender_app,
+    is_asus_armoury_crate,
+    is_rockstar_games_client,
 ];
 
 /// 匹配当前账户临时目录（`Temp` 且父目录为本地 AppData 或自身为 temp）；入参 `f` 为只读事实。
@@ -581,6 +584,20 @@ fn is_maante_portable(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
     None
 }
 
+/// 匹配微信自定义存储目录 `WeChat Files`（固定目录名，忽略大小写，父目录不限）；
+/// 仅在目录判定时调用，文件条目不进入规则表；入参 `f` 为只读事实。
+fn is_wechat_files(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
+    if f.is("WeChat Files") {
+        return Some(link_action(
+            "微信",
+            "聊天与用户资料",
+            "微信自定义存储目录，聊天与用户资料只读保护",
+            true,
+        ));
+    }
+    None
+}
+
 /// 匹配微信账户目录 `xwechat_files`：含 `all_users` 与 `wxid_` 前缀目录；入参 `f` 为只读事实。
 fn is_xwechat_files(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
     if f.is("xwechat_files")
@@ -599,19 +616,15 @@ fn is_xwechat_files(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
     None
 }
 
-/// 匹配 QQ 账户目录 `Tencent Files`：父目录 `QQ Files` 且含 5～14 位纯数字命名的子目录；
-/// 入参 `f` 为只读事实。
+/// 匹配 QQ 自定义存储目录 `Tencent Files`（固定目录名，忽略大小写，父目录不限，
+/// 不再依赖子目录结构；既有 `QQ Files\Tencent Files` 同样命中）；
+/// 仅在目录判定时调用，文件条目不进入规则表；入参 `f` 为只读事实。
 fn is_tencent_files(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
-    if f.is("Tencent Files")
-        && f.parent_is("QQ Files")
-        && f.rows.iter().any(|x| {
-            x.folder && (5..=14).contains(&x.name.chars().count()) && is_decimal_digits(&x.name)
-        })
-    {
+    if f.is("Tencent Files") {
         return Some(link_action(
             "QQ",
             "聊天与用户资料",
-            "QQ 账户资料目录与本机安装登记，个人资料只读保护",
+            "QQ 自定义存储目录，聊天与用户资料只读保护",
             true,
         ));
     }
@@ -819,6 +832,42 @@ fn is_blender_app(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
             "应用本体",
             "Blender 主程序与配套版本目录",
             false,
+        ));
+    }
+    None
+}
+
+/// 匹配华硕奥创组件目录 `ASUS`：父目录恰为 `areas.common`（ProgramData）、`areas.programs`
+/// （Program Files）、`Program Files (x86)` 或 `areas.local`（`AppData\Local\ASUS`，奥创诊断与服务
+/// 缓存）；其它位置或更深层同名目录不命中。
+fn is_asus_armoury_crate(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
+    if !f.is("ASUS") {
+        return None;
+    }
+    let parent_ok = paths::same(f.parent_path, &f.areas.common)
+        || paths::same(f.parent_path, &f.areas.programs)
+        || paths::same(f.parent_path, &f.areas.local)
+        || f.parent_is("Program Files (x86)");
+    if !parent_ok {
+        return None;
+    }
+    Some(link_action(
+        "Armoury Crate",
+        "奥创组件",
+        "华硕奥创（Armoury Crate）硬件控制、灯效与系统组件目录，只读保护",
+        true,
+    ))
+}
+
+/// 匹配 Rockstar Games 客户端组件目录 `Rockstar Games`：父目录恰为 `areas.programs`
+/// （Program Files）；其它位置同名目录不命中。
+fn is_rockstar_games_client(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
+    if f.is("Rockstar Games") && paths::same(f.parent_path, &f.areas.programs) {
+        return Some(link_action(
+            "Rockstar Games Launcher",
+            "客户端组件",
+            "Rockstar Games 启动器与 Social Club 客户端组件目录，只读保护",
+            true,
         ));
     }
     None

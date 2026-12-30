@@ -46,6 +46,19 @@
   --wall: url('/wallpapers/star-city.jpg');
   --wall-pos: 50% 42%;
 
+  /* 壁纸调参基准（docs/scope.md §4.14；运行时由 lib/wallpaper.ts 写 html 行内样式覆盖） */
+  --blur-card: 22px;
+  --blur-side: 26px;
+  --blur-panel: 28px;
+  --blur-control: 16px;
+  --blur-toast: 18px;
+  --sat-card: 1.25;
+  --sat-side: 1.3;
+  --sat-panel: 1.3;
+  --bg-blur: 0px;
+  --frost-scale: 1;
+  --saturation-scale: 1;
+
   /* 分类固定色板（docs/design.md §2.4） */
   --cat-photos: #7cc4ff;
   --cat-videos: #ff7e79;

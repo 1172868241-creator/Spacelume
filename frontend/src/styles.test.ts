@@ -263,6 +263,28 @@ describe('样式护栏：省略号 / title 支撑 / 结构口径', () => {
     expect(css).toContain('.stack-seg:focus-visible');
     expect(css).toContain('prefers-reduced-motion: reduce');
   });
+
+  it('玻璃 backdrop-filter 成对声明：-webkit- 在前、标准在后且值一致（构建压缩只保留后一个）', () => {
+    const declarations = [...css.matchAll(/(^|[;{])\s*(backdrop-filter|-webkit-backdrop-filter)\s*:\s*([^;]+);/gm)].map(
+      (match) => ({
+        name: (match[2] ?? '').trim(),
+        value: (match[3] ?? '').replace(/\s+/g, ' ').trim(),
+      }),
+    );
+    let webkitValue: string | null = null;
+    let pairs = 0;
+    for (const declaration of declarations) {
+      if (declaration.name === '-webkit-backdrop-filter') {
+        webkitValue = declaration.value;
+        continue;
+      }
+      expect(webkitValue, '标准 backdrop-filter 前必须紧邻同值 -webkit-backdrop-filter').not.toBeNull();
+      expect(declaration.value).toBe(webkitValue);
+      pairs += 1;
+      webkitValue = null;
+    }
+    expect(pairs).toBeGreaterThanOrEqual(9);
+  });
 });
 
 describe('无边框窗口样式护栏（design.md §3.0 / §5 / §6）', () => {

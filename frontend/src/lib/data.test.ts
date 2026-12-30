@@ -340,18 +340,93 @@ describe('运行环境检测', () => {
 
   it('demo 数据源的 getSettings/setSettings 只在浏览器侧记忆（localStorage）', async () => {
     const api = createDemoApi();
+    const tuning = {
+      background_blur: 10,
+      frost: 70,
+      glass_transparency: 30,
+      saturation: 120,
+      edge_highlight: 80,
+    };
     await api.setSettings({
       theme: 'light',
       wallpaper: 'builtin:your-name.jpg',
+      wallpaper_tuning: tuning,
       window: { width: 1500, height: 940 },
     });
     const settings = await api.getSettings();
     expect(settings.theme).toBe('light');
     expect(settings.wallpaper).toBe('builtin:your-name.jpg');
+    expect(settings.wallpaper_tuning).toEqual(tuning);
+    expect(JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null')).toEqual(tuning);
     const list = await api.listWallpapers();
     expect(list.current).toBe('builtin:your-name.jpg');
     window.localStorage.setItem('spacelume.wallpaper', 'user:deleted.png');
     expect((await api.listWallpapers()).current).toBe('builtin:star-city.jpg');
+  });
+
+  it('demo 壁纸参数：默认值、localStorage 坏数据/缺字段/越界容错与 setSettings clamp', async () => {
+    const api = createDemoApi();
+    const defaults = {
+      background_blur: 0,
+      frost: 100,
+      glass_transparency: 0,
+      saturation: 100,
+      edge_highlight: 100,
+    };
+    expect((await api.getSettings()).wallpaper_tuning).toEqual(defaults);
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+
+    // 坏 JSON / 非对象 → 全部默认（不抛错阻塞启动）。
+    for (const raw of ['{not json', '', '[]', '"text"', '123', 'null', 'true']) {
+      window.localStorage.setItem('spacelume.wallpaper_tuning', raw);
+      expect((await api.getSettings()).wallpaper_tuning, `raw=${raw}`).toEqual(defaults);
+    }
+
+    // 缺字段逐字段取默认；非整数/负数回退默认；非负整数越界 clamp。
+    window.localStorage.setItem(
+      'spacelume.wallpaper_tuning',
+      JSON.stringify({
+        background_blur: 999,
+        frost: -5,
+        glass_transparency: 12.5,
+        saturation: 0,
+        edge_highlight: '60',
+      }),
+    );
+    expect((await api.getSettings()).wallpaper_tuning).toEqual({
+      background_blur: 24,
+      frost: 100,
+      glass_transparency: 0,
+      saturation: 50,
+      edge_highlight: 100,
+    });
+    window.localStorage.setItem('spacelume.wallpaper_tuning', JSON.stringify({ frost: 40 }));
+    expect((await api.getSettings()).wallpaper_tuning).toEqual({ ...defaults, frost: 40 });
+
+    // setSettings 同样归一化后写入（theme/wallpaper/tuning 一次整体写）。
+    await api.setSettings({
+      theme: 'light',
+      wallpaper: 'solid',
+      wallpaper_tuning: {
+        background_blur: 999,
+        frost: -5,
+        glass_transparency: 101,
+        saturation: 10,
+        edge_highlight: 150,
+      },
+      window: { width: 1500, height: 940 },
+    });
+    const clamped = {
+      background_blur: 24,
+      frost: 100,
+      glass_transparency: 100,
+      saturation: 50,
+      edge_highlight: 100,
+    };
+    expect(JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null')).toEqual(clamped);
+    expect((await api.getSettings()).wallpaper_tuning).toEqual(clamped);
+    expect(window.localStorage.getItem('spacelume.theme')).toBe('light');
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('solid');
   });
 
   it('errorMessage 统一 Error / 字符串 / unknown 为中文可展示文案', () => {

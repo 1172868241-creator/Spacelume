@@ -45,7 +45,7 @@ function afterTwoFrames(callback: () => void): void {
  * Spacelume 主界面（单页，React state 切页，不引路由库）：
  * 侧栏 7 视图（总览 / 变化 / 应用与游戏 / 分类 / 磁盘 / 清理名单 / 合集）+ 全局顶栏（全局搜索、状态徽章、
  * 重新扫描、主题、壁纸）、应用卡右侧详情抽屉、清理名单勾选/全选/CSV 导出、合集与引用文档面板、
- * 壁纸面板（内置 + 用户目录 + 纯色 + 本地选图）。
+ * 壁纸设置面板（内置 + 用户目录 + 纯色 + 本地选图 + 五项参数；打开快照、只预览、应用才写回）。
  * 各领域状态与副作用拆在 ./app/ 下的自定义 hook；本组件保留启动编排（boot effect）、派生数据与渲染。
  */
 export default function App({ api: providedApi }: AppProps = {}) {
@@ -56,7 +56,10 @@ export default function App({ api: providedApi }: AppProps = {}) {
   const mainRef = useRef<HTMLDivElement>(null);
 
   const { toast, showToast } = useToast();
-  const { theme, persistSettings, handleToggleTheme, applyBootSettings } = useSettingsController({ api, showToast });
+  const { theme, tuning, persistSettings, handleToggleTheme, applyBootSettings } = useSettingsController({
+    api,
+    showToast,
+  });
   const {
     phase,
     loadError,
@@ -89,16 +92,21 @@ export default function App({ api: providedApi }: AppProps = {}) {
   const {
     wallpapers,
     currentWallpaperId,
+    tuning: previewTuning,
     wallOpen,
     importingWallpaper,
+    applyingSettings,
     wallWrapRef,
     toggleWallpaperPanel,
     handleSelectWallpaper,
     handleImportWallpaper,
     handleLocalWallpaperFile,
+    handleTuningChange,
+    handleResetWallpaperSettings,
+    handleApplyWallpaperSettings,
     closeWallpaperPanel,
     initializeWallpaper,
-  } = useWallpaperController({ api, persistSettings, showToast });
+  } = useWallpaperController({ api, persistSettings, savedTuning: tuning, showToast });
 
   /** 扫描完成后的数据刷新：保留当前视图与搜索词；剪掉已不存在的清理名单勾选。 */
   const refreshData = useCallback(async (): Promise<void> => {
@@ -141,8 +149,8 @@ export default function App({ api: providedApi }: AppProps = {}) {
         (settings) => ({ ok: true as const, settings }),
         () => ({ ok: false as const }),
       );
-      // 主题先于数据到达即应用，避免浅色主题下加载屏先以深色显示。
-      void settingsPromise.then((settingsResult) => {
+      // 主题与已保存的壁纸参数先于数据到达即应用，避免浅色主题下加载屏先以深色显示。
+      const settingsApplied = settingsPromise.then((settingsResult) => {
         if (cancelled) return;
         applyBootSettings(settingsResult);
         afterTwoFrames(() => {
@@ -151,18 +159,19 @@ export default function App({ api: providedApi }: AppProps = {}) {
         });
       });
       try {
-        const [ov, diskList, appList, categoryList, cleanList, , wallpaperResult] = await Promise.all([
+        const [ov, diskList, appList, categoryList, cleanList, wallpaperResult] = await Promise.all([
           api.getOverview(),
           api.listDisks(),
           api.listApps(),
           api.listCategories(),
           api.listCleanCandidates(),
-          settingsPromise,
           api.listWallpapers().then(
             (list) => ({ ok: true as const, list }),
             () => ({ ok: false as const }),
           ),
         ]);
+        // 等主题 + 已保存的壁纸参数应用完成，再放行壁纸初始化与首屏就绪（参数在壁纸就绪时已生效）。
+        await settingsApplied;
         if (cancelled) return;
 
         applySnapshot({
@@ -334,12 +343,20 @@ export default function App({ api: providedApi }: AppProps = {}) {
         open={wallOpen}
         items={wallpapers}
         currentId={currentWallpaperId}
+        tuning={previewTuning}
         mode={api.mode}
         importing={importingWallpaper}
+        applying={applyingSettings}
         onToggle={toggleWallpaperPanel}
         onSelect={handleSelectWallpaper}
         onImport={handleImportWallpaper}
         onPickLocalFile={handleLocalWallpaperFile}
+        onTuningChange={handleTuningChange}
+        onApply={() => {
+          void handleApplyWallpaperSettings();
+        }}
+        onCancel={closeWallpaperPanel}
+        onReset={handleResetWallpaperSettings}
       />
     </div>
   );

@@ -45,4 +45,5 @@ export type { Theme } from './Theme';
 export type { WallpaperItem } from './WallpaperItem';
 export type { WallpaperKind } from './WallpaperKind';
 export type { WallpaperList } from './WallpaperList';
+export type { WallpaperTuning } from './WallpaperTuning';
 export type { WindowSettings } from './WindowSettings';

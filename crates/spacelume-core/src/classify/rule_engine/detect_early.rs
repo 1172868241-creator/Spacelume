@@ -72,5 +72,8 @@ pub(super) fn detect_platform_stage(lc: &LocalClassifier, ctx: &mut DetectContex
     if lc.verified_companion(ctx.f, Some(ctx.parent), ctx.children, ctx.known) {
         return true;
     }
+    if lc.link_appdata(ctx.f, ctx.parent, ctx.children, ctx.known, ctx.upper) {
+        return true;
+    }
     false
 }

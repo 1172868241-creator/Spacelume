@@ -31,6 +31,40 @@ pub struct WindowSettings {
     pub height: u32,
 }
 
+/// 壁纸五项调节参数（`settings.json.wallpaper_tuning`；范围/默认见 `docs/scope.md` §4.14）。
+///
+/// 五个字段均为整数；`Default` 即未调参时的设计基准（背景模糊 0、磨砂强度 100、
+/// 玻璃透明度 0、色彩浓度 100、边缘高光 100），保持现有观感。缺省、回退与夹取规则由
+/// `src-tauri/src/settings.rs` 负责；结构体级 `#[serde(default)]` 让对象内缺字段时逐字段取默认值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
+#[serde(default)]
+pub struct WallpaperTuning {
+    /// 背景模糊（px，0–24，默认 0）：只作用于壁纸底图 `.bg`。
+    pub background_blur: i32,
+    /// 磨砂强度（%，0–100，默认 100）：等比缩放玻璃元素的 backdrop blur 半径。
+    pub frost: i32,
+    /// 玻璃透明度（%，0–100，默认 0）：把玻璃底色的基准 alpha 线性减薄到最多一半。
+    pub glass_transparency: i32,
+    /// 色彩浓度（%，50–150，默认 100）：等比缩放玻璃元素的 saturate 系数。
+    pub saturation: i32,
+    /// 边缘高光（%，0–100，默认 100）：等比缩放边框与窗口收边的基准 alpha。
+    pub edge_highlight: i32,
+}
+
+impl Default for WallpaperTuning {
+    fn default() -> Self {
+        Self {
+            background_blur: 0,
+            frost: 100,
+            glass_transparency: 0,
+            saturation: 100,
+            edge_highlight: 100,
+        }
+    }
+}
+
 /// 界面设置（`settings.json` 的内容；`get_settings` / `set_settings`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -40,6 +74,9 @@ pub struct Settings {
     pub theme: Theme,
     /// 壁纸标识（`builtin:<file>` / `user:<file>` / `solid`）。
     pub wallpaper: String,
+    /// 壁纸五项调节参数（旧设置文件缺该字段时取设计基准默认值）。
+    #[serde(default)]
+    pub wallpaper_tuning: WallpaperTuning,
     /// 窗口尺寸。
     pub window: WindowSettings,
 }
@@ -112,6 +149,13 @@ mod tests {
         let settings = Settings {
             theme: Theme::Dark,
             wallpaper: "builtin:star-city.jpg".to_owned(),
+            wallpaper_tuning: WallpaperTuning {
+                background_blur: 6,
+                frost: 80,
+                glass_transparency: 25,
+                saturation: 120,
+                edge_highlight: 60,
+            },
             window: WindowSettings {
                 width: 1500,
                 height: 940,
@@ -119,8 +163,52 @@ mod tests {
         };
         let value = serde_json::to_value(settings).expect("序列化 Settings");
         assert_eq!(value["theme"], "dark");
+        assert_eq!(value["wallpaper"], "builtin:star-city.jpg");
+        assert_eq!(value["wallpaper_tuning"]["background_blur"], 6);
+        assert_eq!(value["wallpaper_tuning"]["frost"], 80);
+        assert_eq!(value["wallpaper_tuning"]["glass_transparency"], 25);
+        assert_eq!(value["wallpaper_tuning"]["saturation"], 120);
+        assert_eq!(value["wallpaper_tuning"]["edge_highlight"], 60);
         assert_eq!(value["window"]["width"], 1500);
         assert_eq!(value["window"]["height"], 940);
+
+        // 默认参数是设计基准（不是全 0）：磨砂 100 / 色彩浓度 100 / 边缘高光 100。
+        assert_eq!(
+            WallpaperTuning::default(),
+            WallpaperTuning {
+                background_blur: 0,
+                frost: 100,
+                glass_transparency: 0,
+                saturation: 100,
+                edge_highlight: 100,
+            }
+        );
+
+        // 旧 JSON 缺 wallpaper_tuning → 取默认；对象内缺字段 → 逐字段取默认。
+        let legacy: Settings = serde_json::from_value(serde_json::json!({
+            "theme": "light",
+            "wallpaper": "solid",
+            "window": { "width": 1500, "height": 940 }
+        }))
+        .expect("旧设置 JSON 应能反序列化");
+        assert_eq!(legacy.wallpaper_tuning, WallpaperTuning::default());
+        let partial: Settings = serde_json::from_value(serde_json::json!({
+            "theme": "dark",
+            "wallpaper": "solid",
+            "wallpaper_tuning": { "frost": 40, "saturation": 130 },
+            "window": { "width": 1500, "height": 940 }
+        }))
+        .expect("部分参数的设置 JSON 应能反序列化");
+        assert_eq!(
+            partial.wallpaper_tuning,
+            WallpaperTuning {
+                background_blur: 0,
+                frost: 40,
+                glass_transparency: 0,
+                saturation: 130,
+                edge_highlight: 100,
+            }
+        );
 
         let scan = ScanProgressEvent {
             drive: "F:".to_owned(),

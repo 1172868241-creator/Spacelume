@@ -19,7 +19,7 @@ const outPath = path.join(feRoot, 'src/styles/tokens.css');
 
 /**
  * 生成 tokens.css 文本。
- * @param {{ colors: { dark: Record<string, string>, light: Record<string, string> }, categories: Record<string, string>, fonts: Record<string, string>, radius: Record<string, string>, wallpaperDefaults: Record<string, string> }} tokens tokens.ts 的模块导出
+ * @param {{ colors: { dark: Record<string, string>, light: Record<string, string> }, categories: Record<string, string>, fonts: Record<string, string>, radius: Record<string, string>, wallpaperDefaults: Record<string, string>, wallpaperTuning: Record<string, string> }} tokens tokens.ts 的模块导出
  */
 export function renderTokensCss(tokens) {
   /** @param {Record<string, string>} group @param {string} prefix */
@@ -35,6 +35,9 @@ export function renderTokensCss(tokens) {
     '',
     '  /* 壁纸默认值（运行时由 lib/wallpaper.ts 写 html 行内样式覆盖） */',
     ...varLines(tokens.wallpaperDefaults),
+    '',
+    '  /* 壁纸调参基准（docs/scope.md §4.14；运行时由 lib/wallpaper.ts 写 html 行内样式覆盖） */',
+    ...varLines(tokens.wallpaperTuning),
     '',
     '  /* 分类固定色板（docs/design.md §2.4） */',
     ...varLines(tokens.categories, 'cat-'),

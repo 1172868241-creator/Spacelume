@@ -59,6 +59,18 @@ fn defaults_match_architecture_and_design() {
     assert_eq!(defaults.theme, Theme::Dark);
     assert_eq!(defaults.wallpaper, "builtin:star-city.jpg");
     assert_eq!(
+        defaults.wallpaper_tuning,
+        WallpaperTuning {
+            background_blur: 0,
+            frost: 100,
+            glass_transparency: 0,
+            saturation: 100,
+            edge_highlight: 100,
+        },
+        "默认参数保持现有观感（docs/scope.md §4.14）"
+    );
+    assert_eq!(defaults.wallpaper_tuning, WallpaperTuning::default());
+    assert_eq!(
         defaults.window,
         WindowSettings {
             width: 1500,
@@ -253,6 +265,13 @@ fn prepare_for_save_clamps_window_and_keeps_theme_and_wallpaper() {
     let input = Settings {
         theme: Theme::Light,
         wallpaper: "user:not-exist.png".to_owned(),
+        wallpaper_tuning: WallpaperTuning {
+            background_blur: 30,
+            frost: -5,
+            glass_transparency: 101,
+            saturation: 49,
+            edge_highlight: 1000,
+        },
         window: WindowSettings {
             width: 0,
             height: 99999,
@@ -261,6 +280,16 @@ fn prepare_for_save_clamps_window_and_keeps_theme_and_wallpaper() {
     let prepared = prepare_for_save(&input);
     assert_eq!(prepared.theme, Theme::Light);
     assert_eq!(prepared.wallpaper, "user:not-exist.png");
+    assert_eq!(
+        prepared.wallpaper_tuning,
+        WallpaperTuning {
+            background_blur: 24,
+            frost: 100,
+            glass_transparency: 100,
+            saturation: 50,
+            edge_highlight: 100,
+        }
+    );
     assert_eq!(
         prepared.window,
         WindowSettings {
@@ -272,6 +301,7 @@ fn prepare_for_save_clamps_window_and_keeps_theme_and_wallpaper() {
     let too_small = Settings {
         theme: Theme::Dark,
         wallpaper: "solid".to_owned(),
+        wallpaper_tuning: WallpaperTuning::default(),
         window: WindowSettings {
             width: 900,
             height: 600,
@@ -297,6 +327,13 @@ fn save_creates_directory_and_roundtrips() {
     let settings = Settings {
         theme: Theme::Light,
         wallpaper: "user:abc123.png".to_owned(),
+        wallpaper_tuning: WallpaperTuning {
+            background_blur: 12,
+            frost: 65,
+            glass_transparency: 40,
+            saturation: 135,
+            edge_highlight: 25,
+        },
         window: WindowSettings {
             width: 1280,
             height: 800,
@@ -311,6 +348,11 @@ fn save_creates_directory_and_roundtrips() {
     let value: Value = serde_json::from_str(&raw).expect("设置文件是合法 JSON");
     assert_eq!(value["theme"], "light");
     assert_eq!(value["wallpaper"], "user:abc123.png");
+    assert_eq!(value["wallpaper_tuning"]["background_blur"], 12);
+    assert_eq!(value["wallpaper_tuning"]["frost"], 65);
+    assert_eq!(value["wallpaper_tuning"]["glass_transparency"], 40);
+    assert_eq!(value["wallpaper_tuning"]["saturation"], 135);
+    assert_eq!(value["wallpaper_tuning"]["edge_highlight"], 25);
     assert_eq!(value["window"]["width"], 1280);
     assert_eq!(value["window"]["height"], 800);
 
@@ -327,6 +369,13 @@ fn save_overwrites_existing_file() {
     let second = Settings {
         theme: Theme::Light,
         wallpaper: "solid".to_owned(),
+        wallpaper_tuning: WallpaperTuning {
+            background_blur: 3,
+            frost: 0,
+            glass_transparency: 100,
+            saturation: 150,
+            edge_highlight: 0,
+        },
         window: WindowSettings {
             width: 1600,
             height: 900,
@@ -375,6 +424,13 @@ fn state_snapshots_once_and_replace_returns_previous() {
     let next = Settings {
         theme: Theme::Light,
         wallpaper: "solid".to_owned(),
+        wallpaper_tuning: WallpaperTuning {
+            background_blur: 24,
+            frost: 50,
+            glass_transparency: 10,
+            saturation: 75,
+            edge_highlight: 80,
+        },
         window: WindowSettings {
             width: 1200,
             height: 760,
@@ -424,4 +480,330 @@ fn stored_wallpaper_id_feeds_list_wallpapers_current() {
     assert_eq!(loaded.theme, Theme::Light);
     let list = list_wallpapers_in(&wallpaper_dir, Some(&loaded.wallpaper)).expect("列出壁纸");
     assert_eq!(list.current, "solid");
+}
+
+/// 读取原始 JSON 字符串里的壁纸参数（经 `sanitize` 的容错路径）。
+fn tuning_of(raw: &str) -> WallpaperTuning {
+    let value: Value = serde_json::from_str(raw).expect("测试 JSON 合法");
+    sanitize(&value).0.wallpaper_tuning
+}
+
+#[test]
+fn legacy_settings_missing_tuning_load_defaults_and_keep_other_fields() {
+    let temp = TempDir::new("legacy-tuning");
+    let path = temp.path().join("settings.json");
+    fs::write(
+        &path,
+        r#"{"theme":"light","wallpaper":"solid","window":{"width":1280,"height":800}}"#,
+    )
+    .expect("写旧版设置文件");
+    let loaded = load(&path);
+    assert_eq!(loaded.theme, Theme::Light);
+    assert_eq!(loaded.wallpaper, "solid");
+    assert_eq!(
+        loaded.window,
+        WindowSettings {
+            width: 1280,
+            height: 800,
+        }
+    );
+    assert_eq!(
+        loaded.wallpaper_tuning,
+        WallpaperTuning::default(),
+        "旧 settings.json 缺 wallpaper_tuning 应加载默认值"
+    );
+
+    // Tauri set_settings 的入参走 serde 反序列化：旧结构缺 wallpaper_tuning 时同样取默认值。
+    let parsed: Settings = serde_json::from_value(serde_json::json!({
+        "theme": "dark",
+        "wallpaper": "builtin:star-city.jpg",
+        "window": { "width": 1500, "height": 940 }
+    }))
+    .expect("旧 Settings JSON 应可反序列化");
+    assert_eq!(parsed.wallpaper_tuning, WallpaperTuning::default());
+
+    // 对象内缺字段同样逐字段取默认值（serde 层与 sanitize 层一致）。
+    let partial: Settings = serde_json::from_value(serde_json::json!({
+        "theme": "dark",
+        "wallpaper": "builtin:star-city.jpg",
+        "wallpaper_tuning": { "frost": 40 },
+        "window": { "width": 1500, "height": 940 }
+    }))
+    .expect("部分参数的 Settings JSON 应可反序列化");
+    assert_eq!(partial.wallpaper_tuning.frost, 40);
+    assert_eq!(partial.wallpaper_tuning.background_blur, 0);
+    assert_eq!(partial.wallpaper_tuning.glass_transparency, 0);
+    assert_eq!(partial.wallpaper_tuning.saturation, 100);
+    assert_eq!(partial.wallpaper_tuning.edge_highlight, 100);
+}
+
+#[test]
+fn non_object_tuning_falls_back_to_defaults_without_blocking_startup() {
+    let temp = TempDir::new("tuning-not-object");
+    let path = temp.path().join("settings.json");
+    for raw_tuning in ["\"big\"", "123", "true", "null", "[]", "[1,2,3]"] {
+        let raw = format!(
+            r#"{{"theme":"light","wallpaper":"solid","wallpaper_tuning":{raw_tuning},"window":{{"width":1400,"height":820}}}}"#
+        );
+        fs::write(&path, raw).expect("写测试内容");
+        let loaded = load(&path);
+        assert_eq!(
+            loaded.wallpaper_tuning,
+            WallpaperTuning::default(),
+            "wallpaper_tuning={raw_tuning} 应全部回退默认"
+        );
+        assert_eq!(loaded.theme, Theme::Light, "其它字段不应被牵连");
+        assert_eq!(loaded.wallpaper, "solid");
+        assert_eq!(
+            loaded.window,
+            WindowSettings {
+                width: 1400,
+                height: 820,
+            }
+        );
+    }
+
+    // 顶层非对象：整段默认。
+    assert_eq!(tuning_of(r#""not-an-object""#), WallpaperTuning::default());
+    let value = serde_json::json!(["wrong root"]);
+    let (settings, issues) = sanitize(&value);
+    assert_eq!(settings.wallpaper_tuning, WallpaperTuning::default());
+    assert!(issues.iter().any(|issue| issue == "root:not-object"));
+}
+
+#[test]
+fn invalid_tuning_fields_fall_back_per_field() {
+    let defaults = WallpaperTuning::default();
+    // 每个字段分别缺省/非整数/负数 → 只回退该字段默认值。
+    let bad_values = [
+        serde_json::json!("12"),
+        serde_json::json!(12.5),
+        serde_json::json!(true),
+        serde_json::json!(null),
+        serde_json::json!(-1),
+        serde_json::json!(-999),
+        serde_json::json!([]),
+        serde_json::json!({}),
+    ];
+    for field in [
+        "background_blur",
+        "frost",
+        "glass_transparency",
+        "saturation",
+        "edge_highlight",
+    ] {
+        for bad in &bad_values {
+            let mut tuning = serde_json::Map::new();
+            tuning.insert(field.to_owned(), bad.clone());
+            let value = serde_json::json!({ "wallpaper_tuning": Value::Object(tuning) });
+            let (settings, issues) = sanitize(&value);
+            assert_eq!(
+                settings.wallpaper_tuning, defaults,
+                "{field}={bad} 应回退该项默认值"
+            );
+            let expected_issue = format!("wallpaper_tuning.{field}:invalid");
+            assert!(
+                issues.contains(&expected_issue),
+                "{field}={bad} 非整数/负数应记 invalid"
+            );
+        }
+    }
+
+    // 一个字段非法不牵连其它字段。
+    let mixed = tuning_of(
+        r#"{"wallpaper_tuning":{"background_blur":12,"frost":50,"glass_transparency":"oops","saturation":130,"edge_highlight":-3}}"#,
+    );
+    assert_eq!(
+        mixed,
+        WallpaperTuning {
+            background_blur: 12,
+            frost: 50,
+            glass_transparency: 0,
+            saturation: 130,
+            edge_highlight: 100,
+        }
+    );
+
+    // 字段缺失逐项取默认：只给 background_blur 时其余保持默认。
+    let partial = tuning_of(r#"{"wallpaper_tuning":{"background_blur":7}}"#);
+    assert_eq!(
+        partial,
+        WallpaperTuning {
+            background_blur: 7,
+            ..defaults
+        }
+    );
+}
+
+#[test]
+fn out_of_range_tuning_is_clamped_in_both_directions() {
+    // 各字段上界越界 → clamp 到上界（含远超 u32 的正整数，不回绕）。
+    let high = tuning_of(
+        r#"{"wallpaper_tuning":{"background_blur":999,"frost":101,"glass_transparency":4294967296,"saturation":999,"edge_highlight":18446744073709551615}}"#,
+    );
+    assert_eq!(
+        high,
+        WallpaperTuning {
+            background_blur: 24,
+            frost: 100,
+            glass_transparency: 100,
+            saturation: 150,
+            edge_highlight: 100,
+        }
+    );
+
+    // 下界越界：saturation 的非负整数低于 50 → clamp 到 50（非负数走 clamp，不回退默认）。
+    let low = tuning_of(
+        r#"{"wallpaper_tuning":{"background_blur":0,"frost":0,"glass_transparency":0,"saturation":0,"edge_highlight":0}}"#,
+    );
+    assert_eq!(
+        low,
+        WallpaperTuning {
+            background_blur: 0,
+            frost: 0,
+            glass_transparency: 0,
+            saturation: 50,
+            edge_highlight: 0,
+        }
+    );
+    assert_eq!(
+        tuning_of(r#"{"wallpaper_tuning":{"saturation":49}}"#).saturation,
+        50
+    );
+
+    // 边界值合法、不产生纠正原因。
+    let value = serde_json::json!({
+        "wallpaper_tuning": {
+            "background_blur": 24,
+            "frost": 100,
+            "glass_transparency": 100,
+            "saturation": 150,
+            "edge_highlight": 100
+        }
+    });
+    let (settings, issues) = sanitize(&value);
+    assert_eq!(
+        settings.wallpaper_tuning,
+        WallpaperTuning {
+            background_blur: 24,
+            frost: 100,
+            glass_transparency: 100,
+            saturation: 150,
+            edge_highlight: 100,
+        }
+    );
+    assert!(
+        issues
+            .iter()
+            .all(|issue| !issue.starts_with("wallpaper_tuning.")),
+        "边界合法值不应产生纠正原因：{issues:?}"
+    );
+
+    // 纠正原因只含字段名与原因，不含任何路径分隔符。
+    let value = serde_json::json!({
+        "wallpaper_tuning": { "background_blur": 99, "frost": -1 }
+    });
+    let (_, issues) = sanitize(&value);
+    assert!(
+        issues
+            .iter()
+            .filter(|issue| issue.starts_with("wallpaper_tuning."))
+            .all(|issue| !issue.contains('\\') && !issue.contains('/')),
+        "日志原因不得携带路径：{issues:?}"
+    );
+    assert!(issues.contains(&"wallpaper_tuning.background_blur:clamped".to_owned()));
+    assert!(issues.contains(&"wallpaper_tuning.frost:invalid".to_owned()));
+}
+
+#[test]
+fn prepare_for_save_clamps_tuning_and_persists_roundtrip() {
+    let temp = TempDir::new("tuning-save");
+    let path = temp.path().join("settings.json");
+    let raw = Settings {
+        theme: Theme::Light,
+        wallpaper: "solid".to_owned(),
+        wallpaper_tuning: WallpaperTuning {
+            background_blur: i32::MIN,
+            frost: 150,
+            glass_transparency: -1,
+            saturation: 10,
+            edge_highlight: i32::MAX,
+        },
+        window: WindowSettings {
+            width: 1500,
+            height: 940,
+        },
+    };
+    let prepared = prepare_for_save(&raw);
+    assert_eq!(
+        prepared.wallpaper_tuning,
+        WallpaperTuning {
+            background_blur: 0,
+            frost: 100,
+            glass_transparency: 0,
+            saturation: 50,
+            edge_highlight: 100,
+        },
+        "保存前：负数回退默认，越界正整数夹到范围"
+    );
+    save(&path, &prepared).expect("写入设置");
+    let loaded = load(&path);
+    assert_eq!(loaded, prepared);
+    let value: Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("读回设置")).expect("合法 JSON");
+    assert_eq!(value["wallpaper_tuning"]["background_blur"], 0);
+    assert_eq!(value["wallpaper_tuning"]["frost"], 100);
+    assert_eq!(value["wallpaper_tuning"]["glass_transparency"], 0);
+    assert_eq!(value["wallpaper_tuning"]["saturation"], 50);
+    assert_eq!(value["wallpaper_tuning"]["edge_highlight"], 100);
+
+    // 合法值保存/读取不变（roundtrip）。
+    let custom = Settings {
+        theme: Theme::Dark,
+        wallpaper: "builtin:your-name.jpg".to_owned(),
+        wallpaper_tuning: WallpaperTuning {
+            background_blur: 24,
+            frost: 0,
+            glass_transparency: 100,
+            saturation: 150,
+            edge_highlight: 0,
+        },
+        window: WindowSettings {
+            width: 1280,
+            height: 800,
+        },
+    };
+    save(&path, &prepare_for_save(&custom)).expect("写入合法参数");
+    assert_eq!(load(&path), custom);
+
+    // clamp_tuning 直接调用与 prepare_for_save 一致。
+    assert_eq!(
+        clamp_tuning(&raw.wallpaper_tuning),
+        prepared.wallpaper_tuning
+    );
+    assert_eq!(
+        clamp_tuning(&custom.wallpaper_tuning),
+        custom.wallpaper_tuning
+    );
+}
+
+#[test]
+fn legacy_json_without_tuning_resaves_with_default_tuning() {
+    let temp = TempDir::new("legacy-resave");
+    let path = temp.path().join("settings.json");
+    fs::write(
+        &path,
+        r#"{"theme":"dark","wallpaper":"builtin:star-city.jpg","window":{"width":1500,"height":940}}"#,
+    )
+    .expect("写旧版设置");
+    let loaded = load(&path);
+    save(&path, &prepare_for_save(&loaded)).expect("保存补全后的设置");
+    let raw = fs::read_to_string(&path).expect("读回设置");
+    let value: Value = serde_json::from_str(&raw).expect("合法 JSON");
+    assert_eq!(value["wallpaper_tuning"]["background_blur"], 0);
+    assert_eq!(value["wallpaper_tuning"]["frost"], 100);
+    assert_eq!(value["wallpaper_tuning"]["glass_transparency"], 0);
+    assert_eq!(value["wallpaper_tuning"]["saturation"], 100);
+    assert_eq!(value["wallpaper_tuning"]["edge_highlight"], 100);
+    assert_eq!(load(&path), loaded, "补默认保存后再次读取应与首次加载一致");
 }

@@ -122,3 +122,27 @@ export const wallpaperDefaults = {
   wall: "url('/wallpapers/star-city.jpg')",
   'wall-pos': '50% 42%',
 } as const;
+
+/**
+ * 壁纸调参基准（docs/design.md §2.6 / docs/scope.md §4.14）→ 生成同名 CSS 变量：
+ * - `--blur-*`：玻璃元素 backdrop blur 基准半径（磨砂强度 100% 时）；磨砂强度写成
+ *   `--frost-scale`（0–1），CSS 用 calc 与 `--frost-scale` 相乘等比缩放；
+ * - `--sat-card` / `--sat-side` / `--sat-panel`：saturate 基准系数（色彩浓度 100% 时）；
+ *   色彩浓度写成 `--saturation-scale`（0.5–1.5），CSS 用 calc 与 `--saturation-scale` 相乘；
+ * - `--bg-blur`：壁纸底图 `.bg` 的模糊半径（背景模糊 0–24px，默认 0px）。
+ * 玻璃底色/边框的色值 alpha 由 `lib/wallpaper.ts` 按当前主题的 `colors` 基准重新计算后
+ * 写成同名变量覆盖（表面/侧栏/抽屉底色与 border/window-border）。
+ */
+export const wallpaperTuning = {
+  'blur-card': '22px',
+  'blur-side': '26px',
+  'blur-panel': '28px',
+  'blur-control': '16px',
+  'blur-toast': '18px',
+  'sat-card': '1.25',
+  'sat-side': '1.3',
+  'sat-panel': '1.3',
+  'bg-blur': '0px',
+  'frost-scale': '1',
+  'saturation-scale': '1',
+} as const;

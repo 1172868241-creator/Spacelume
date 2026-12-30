@@ -5,6 +5,7 @@ import {
   createDemoApi,
   demoWallpapers,
   type Overview,
+  type Settings,
   type SpacelumeApi,
   type WallpaperItem,
   type WallpaperList,
@@ -861,49 +862,482 @@ describe('Spacelume 主界面', () => {
   });
 });
 
-describe('壁纸面板与回退逻辑', () => {
-  it('打开面板 → 点选 → 预加载完成才替换 --wall（不白屏）；纯色；加载失败保留当前', async () => {
+describe('壁纸设置：面板、五项参数与事务语义', () => {
+  const DEFAULT_TUNING = {
+    background_blur: 0,
+    frost: 100,
+    glass_transparency: 0,
+    saturation: 100,
+    edge_highlight: 100,
+  };
+
+  function cssVar(name: string): string {
+    return document.documentElement.style.getPropertyValue(name);
+  }
+
+  function openPanel(): HTMLElement {
+    fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
+    return screen.getByRole('dialog', { name: '壁纸设置' });
+  }
+
+  function setSlider(panel: HTMLElement, name: string, value: number): void {
+    const slider = within(panel).getByRole('slider', { name });
+    fireEvent.change(slider, { target: { value: String(value) } });
+  }
+
+  function sliderValue(panel: HTMLElement, name: string): string {
+    const slider = within(panel).getByRole('slider', { name });
+    if (!(slider instanceof HTMLInputElement)) throw new Error(`滑块 ${name} 不是 input`);
+    return slider.value;
+  }
+
+  it('面板结构与可访问性：标题/关闭/五行滑块的名称、范围与数值文本；选壁纸与滑块只预览不写设置；应用一次整体写回并 toast', async () => {
     vi.stubGlobal('Image', MockImage);
-    await renderApp();
-    const root = document.documentElement;
-    expect(root.style.getPropertyValue('--wall')).toContain('/wallpapers/star-city.jpg');
-    expect(root.style.getPropertyValue('--wall-pos')).toBe('50% 42%');
+    const demo = createDemoApi();
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = { ...demo, setSettings };
+    await renderApp(api);
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--wall-pos')).toBe('50% 42%');
+    // 启动拿到设置后默认参数立即生效（深色基准）。
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.58)');
+    expect(cssVar('--border')).toBe('rgba(255, 255, 255, 0.09)');
+    expect(setSettings).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
-    const panel = screen.getByRole('dialog', { name: '壁纸' });
+    const panel = screen.getByRole('dialog', { name: '壁纸设置' });
+    expect(within(panel).getByText('壁纸设置')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: '关闭壁纸设置' })).toBeTruthy();
+    expect(within(panel).getByText('当前壁纸：星空之城 4K')).toBeTruthy();
     expect(within(panel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
     for (const name of ['Sunset Cityscape', '你的名字', 'Walk in the rain', '纯色背景']) {
       expect(within(panel).getByRole('button', { name }).getAttribute('aria-pressed')).toBe('false');
     }
     expect(within(panel).getByRole('button', { name: '选择本地图片…' })).toBeTruthy();
 
+    // 五行滑块：accessible name、min/max/step、当前数值文本与顺序。
+    const sliders = within(panel).getAllByRole('slider');
+    expect(sliders).toHaveLength(5);
+    expect(sliders.map((slider) => slider.getAttribute('aria-label') ?? '')).toEqual(['', '', '', '', '']);
+    const expectedFields = [
+      ['背景模糊', '0', '24', '0 px'],
+      ['磨砂强度', '0', '100', '100%'],
+      ['玻璃透明度', '0', '100', '0%'],
+      ['色彩浓度', '50', '150', '100%'],
+      ['边缘高光', '0', '100', '100%'],
+    ] as const;
+    for (const [name, min, max, text] of expectedFields) {
+      const slider = within(panel).getByRole('slider', { name });
+      expect(slider.getAttribute('min')).toBe(min);
+      expect(slider.getAttribute('max')).toBe(max);
+      expect(slider.getAttribute('step')).toBe('1');
+      const row = slider.closest('.wall-slider');
+      if (!(row instanceof HTMLElement)) throw new Error(`滑块 ${name} 缺少所在行`);
+      expect(within(row).getByText(text)).toBeTruthy();
+    }
+    expect(within(panel).getByRole('button', { name: '恢复默认' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: '取消' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: '应用' })).toBeTruthy();
+
+    // 拖动滑块：只更新预览 CSS 变量与数值文本，不写设置。
+    setSlider(panel, '背景模糊', 12);
+    setSlider(panel, '磨砂强度', 60);
+    setSlider(panel, '玻璃透明度', 40);
+    setSlider(panel, '色彩浓度', 120);
+    setSlider(panel, '边缘高光', 50);
+    expect(cssVar('--bg-blur')).toBe('12px');
+    expect(cssVar('--frost-scale')).toBe('0.6');
+    expect(cssVar('--saturation-scale')).toBe('1.2');
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.464)');
+    expect(cssVar('--side-bg')).toBe('rgba(8, 11, 18, 0.44)');
+    expect(cssVar('--drawer-bg')).toBe('rgba(11, 15, 24, 0.688)');
+    expect(cssVar('--border')).toBe('rgba(255, 255, 255, 0.045)');
+    expect(cssVar('--border-2')).toBe('rgba(255, 255, 255, 0.085)');
+    expect(cssVar('--window-border')).toBe('rgba(255, 255, 255, 0.06)');
+    for (const [name, text] of [
+      ['背景模糊', '12 px'],
+      ['磨砂强度', '60%'],
+      ['玻璃透明度', '40%'],
+      ['色彩浓度', '120%'],
+      ['边缘高光', '50%'],
+    ] as const) {
+      const row = within(panel).getByRole('slider', { name }).closest('.wall-slider');
+      if (!(row instanceof HTMLElement)) throw new Error(`滑块 ${name} 缺少所在行`);
+      expect(within(row).getByText(text)).toBeTruthy();
+    }
+    expect(setSettings).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+
+    // 点选壁纸：先预加载，onload 之前保留当前预览；完成后只改预览/暂存，不写设置、不弹旧「壁纸：」toast。
     fireEvent.click(within(panel).getByRole('button', { name: '你的名字' }));
     const pending = MockImage.latest();
     if (pending === undefined) throw new Error('点选壁纸后应发起 new Image() 预加载');
     expect(pending.src).toBe('/wallpapers/your-name.jpg');
-    // onload 之前仍保留当前壁纸
-    expect(root.style.getPropertyValue('--wall')).toContain('/wallpapers/star-city.jpg');
-
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
     completeLatestImage('load');
     await waitFor(() => {
-      expect(root.style.getPropertyValue('--wall')).toContain('/wallpapers/your-name.jpg');
+      expect(cssVar('--wall')).toContain('/wallpapers/your-name.jpg');
     });
-    expect(root.style.getPropertyValue('--wall-pos')).toBe('50% 35%');
-    expect(screen.getByText('壁纸：你的名字')).toBeTruthy();
+    expect(cssVar('--wall-pos')).toBe('50% 35%');
     expect(within(panel).getByRole('button', { name: '你的名字' }).getAttribute('aria-pressed')).toBe('true');
-    await waitFor(() => {
-      expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('builtin:your-name.jpg');
-    });
+    expect(within(panel).getByText('当前壁纸：你的名字')).toBeTruthy();
+    expect(screen.queryByText('壁纸：你的名字')).toBeNull();
+    expect(setSettings).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
 
-    // 纯色：直接写入 none + 50% 50%，不需要预加载
+    // 应用：一次整体写回壁纸 + 五项参数，成功后关闭并 toast。
+    fireEvent.click(within(panel).getByRole('button', { name: '应用' }));
+    expect(await screen.findByText('壁纸设置已应用')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    });
+    const appliedTuning = {
+      background_blur: 12,
+      frost: 60,
+      glass_transparency: 40,
+      saturation: 120,
+      edge_highlight: 50,
+    };
+    expect(setSettings).toHaveBeenCalledTimes(1);
+    expect(setSettings).toHaveBeenCalledWith({
+      theme: 'dark',
+      wallpaper: 'builtin:your-name.jpg',
+      wallpaper_tuning: appliedTuning,
+      window: { width: 1500, height: 940 },
+    });
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('builtin:your-name.jpg');
+    expect(JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null')).toEqual(appliedTuning);
+    // 关闭后预览保持已应用值。
+    expect(cssVar('--wall')).toContain('/wallpapers/your-name.jpg');
+    expect(cssVar('--bg-blur')).toBe('12px');
+    expect(cssVar('--frost-scale')).toBe('0.6');
+  });
+
+  it('应用失败：保留面板、已调预览与中文错误 toast，可重试；成功后关闭', async () => {
+    vi.stubGlobal('Image', MockImage);
+    const demo = createDemoApi();
+    const setSettings = vi.fn(async (settings: Settings) => {
+      if (setSettings.mock.calls.length === 1) throw new Error('磁盘写入失败');
+      await demo.setSettings(settings);
+    });
+    const api: SpacelumeApi = { ...demo, setSettings };
+    await renderApp(api);
+    const panel = openPanel();
+    setSlider(panel, '背景模糊', 9);
+    setSlider(panel, '磨砂强度', 40);
     fireEvent.click(within(panel).getByRole('button', { name: '纯色背景' }));
     await waitFor(() => {
-      expect(root.style.getPropertyValue('--wall')).toBe('none');
+      expect(cssVar('--wall')).toBe('none');
     });
-    expect(root.style.getPropertyValue('--wall-pos')).toBe('50% 50%');
-    expect(screen.getByText('壁纸：纯色背景')).toBeTruthy();
+    expect(cssVar('--bg-blur')).toBe('9px');
+    expect(cssVar('--frost-scale')).toBe('0.4');
 
-    // 加载失败：保留当前背景（纯色），不把 --wall 换坏
+    fireEvent.click(within(panel).getByRole('button', { name: '应用' }));
+    expect(await screen.findByText('设置保存失败：磁盘写入失败')).toBeTruthy();
+    await waitFor(() => {
+      expect(within(panel).getByRole('button', { name: '应用' }).hasAttribute('disabled')).toBe(false);
+    });
+    // 失败：面板保留、预览与暂存保留、未写入。
+    expect(screen.getByRole('dialog', { name: '壁纸设置' })).toBe(panel);
+    expect(cssVar('--wall')).toBe('none');
+    expect(cssVar('--bg-blur')).toBe('9px');
+    expect(cssVar('--frost-scale')).toBe('0.4');
+    expect(sliderValue(panel, '背景模糊')).toBe('9');
+    expect(sliderValue(panel, '磨砂强度')).toBe('40');
+    expect(within(panel).getByRole('button', { name: '纯色背景' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).getByText('当前壁纸：纯色背景')).toBeTruthy();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+
+    // 重试：同一份暂存经一次 setSettings 写回，成功后关闭并 toast。
+    fireEvent.click(within(panel).getByRole('button', { name: '应用' }));
+    expect(await screen.findByText('壁纸设置已应用')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    });
+    const stagedTuning = {
+      background_blur: 9,
+      frost: 40,
+      glass_transparency: 0,
+      saturation: 100,
+      edge_highlight: 100,
+    };
+    expect(setSettings).toHaveBeenCalledTimes(2);
+    expect(setSettings).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ wallpaper: 'solid', wallpaper_tuning: stagedTuning }),
+    );
+    expect(setSettings).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ wallpaper: 'solid', wallpaper_tuning: stagedTuning }),
+    );
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('solid');
+    expect(JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null')).toEqual(stagedTuning);
+  });
+
+  it('应用失败后取消：回滚到基准并丢弃暂存，不写设置、不把暂存混入之后的保存', async () => {
+    const demo = createDemoApi();
+    const setSettings = vi.fn(async (_settings: Settings): Promise<void> => {
+      throw new Error('磁盘写入失败');
+    });
+    const api: SpacelumeApi = { ...demo, setSettings };
+    await renderApp(api);
+    const panel = openPanel();
+    setSlider(panel, '背景模糊', 7);
+    setSlider(panel, '玻璃透明度', 100);
+    fireEvent.click(within(panel).getByRole('button', { name: '纯色背景' }));
+    await waitFor(() => {
+      expect(cssVar('--wall')).toBe('none');
+    });
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.29)');
+    fireEvent.click(within(panel).getByRole('button', { name: '应用' }));
+    expect(await screen.findByText('设置保存失败：磁盘写入失败')).toBeTruthy();
+    await waitFor(() => {
+      expect(within(panel).getByRole('button', { name: '取消' }).hasAttribute('disabled')).toBe(false);
+    });
+    fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--wall-pos')).toBe('50% 42%');
+    expect(cssVar('--bg-blur')).toBe('0px');
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.58)');
+    expect(setSettings).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+
+    // 之后切换主题成功保存时，不得把刚才失败的暂存参数/壁纸混进 settings。
+    setSettings.mockImplementationOnce(async (settings: Settings) => demo.setSettings(settings));
+    fireEvent.click(screen.getByRole('button', { name: '切换到浅色主题' }));
+    await waitFor(() => {
+      expect(window.localStorage.getItem('spacelume.theme')).toBe('light');
+    });
+    const saved = JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null');
+    expect(saved).toEqual(DEFAULT_TUNING);
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('builtin:star-city.jpg');
+    const lastSettings = setSettings.mock.calls[setSettings.mock.calls.length - 1]?.[0];
+    expect(lastSettings?.wallpaper).toBe('builtin:star-city.jpg');
+    expect(lastSettings?.wallpaper_tuning).toEqual(DEFAULT_TUNING);
+  });
+
+  it('取消 / X / 再次点壁纸按钮：丢弃暂存并回滚预览，不写设置；取消在途壁纸预加载', async () => {
+    vi.stubGlobal('Image', MockImage);
+    const demo = createDemoApi();
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = { ...demo, setSettings };
+    await renderApp(api);
+
+    // 取消按钮 + 在途预加载作废
+    let panel = openPanel();
+    setSlider(panel, '背景模糊', 14);
+    fireEvent.click(within(panel).getByRole('button', { name: '你的名字' }));
+    const pending = MockImage.latest();
+    if (pending === undefined) throw new Error('点选壁纸后应发起预加载');
+    fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    completeLatestImage('load');
+    await waitFor(() => {
+      expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    });
+    expect(cssVar('--wall-pos')).toBe('50% 42%');
+    expect(cssVar('--bg-blur')).toBe('0px');
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.58)');
+    expect(screen.queryByText('壁纸设置已应用')).toBeNull();
+
+    // 右上 X
+    panel = openPanel();
+    expect(sliderValue(panel, '背景模糊')).toBe('0');
+    expect(within(panel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+    setSlider(panel, '磨砂强度', 30);
+    fireEvent.click(within(panel).getByRole('button', { name: '纯色背景' }));
+    await waitFor(() => {
+      expect(cssVar('--wall')).toBe('none');
+    });
+    expect(cssVar('--frost-scale')).toBe('0.3');
+    fireEvent.click(within(panel).getByRole('button', { name: '关闭壁纸设置' }));
+    expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--frost-scale')).toBe('1');
+
+    // 再次点壁纸按钮关闭
+    panel = openPanel();
+    setSlider(panel, '边缘高光', 20);
+    fireEvent.click(within(panel).getByRole('button', { name: '纯色背景' }));
+    await waitFor(() => {
+      expect(cssVar('--wall')).toBe('none');
+    });
+    expect(cssVar('--border')).toBe('rgba(255, 255, 255, 0.018)');
+    fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
+    expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--border')).toBe('rgba(255, 255, 255, 0.09)');
+
+    expect(setSettings).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+  });
+
+  it('点击面板外部、Esc、切换页面：回滚预览到基准且不写设置', async () => {
+    const demo = createDemoApi();
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = { ...demo, setSettings };
+    await renderApp(api);
+
+    // 外部点击（mousedown 不在壁纸按钮/面板内）
+    let panel = openPanel();
+    setSlider(panel, '背景模糊', 11);
+    fireEvent.click(within(panel).getByRole('button', { name: '纯色背景' }));
+    await waitFor(() => {
+      expect(cssVar('--wall')).toBe('none');
+    });
+    expect(cssVar('--bg-blur')).toBe('11px');
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    });
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--bg-blur')).toBe('0px');
+
+    // Esc
+    panel = openPanel();
+    setSlider(panel, '色彩浓度', 150);
+    fireEvent.click(within(panel).getByRole('button', { name: '纯色背景' }));
+    await waitFor(() => {
+      expect(cssVar('--wall')).toBe('none');
+    });
+    expect(cssVar('--saturation-scale')).toBe('1.5');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    });
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--saturation-scale')).toBe('1');
+
+    // 切换页面
+    panel = openPanel();
+    setSlider(panel, '玻璃透明度', 100);
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.29)');
+    fireEvent.click(within(panel).getByRole('button', { name: '纯色背景' }));
+    await waitFor(() => {
+      expect(cssVar('--wall')).toBe('none');
+    });
+    fireEvent.click(screen.getByRole('button', { name: '应用与游戏' }));
+    expect(await screen.findByRole('heading', { level: 1, name: '应用与游戏' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.58)');
+
+    // 每次重新打开都回到基准（默认参数/已保存壁纸），之前的暂存不残留。
+    panel = openPanel();
+    expect(sliderValue(panel, '背景模糊')).toBe('0');
+    expect(sliderValue(panel, '玻璃透明度')).toBe('0');
+    expect(within(panel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+
+    expect(setSettings).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+  });
+
+  it('恢复默认：暂存默认壁纸 builtin:star-city.jpg + 默认参数并立即预览，仍需点应用才持久化', async () => {
+    const demo = createDemoApi();
+    const customTuning = {
+      background_blur: 16,
+      frost: 50,
+      glass_transparency: 100,
+      saturation: 50,
+      edge_highlight: 40,
+    };
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = {
+      ...demo,
+      setSettings,
+      async getSettings() {
+        return {
+          theme: 'dark',
+          wallpaper: 'solid',
+          wallpaper_tuning: customTuning,
+          window: { width: 1500, height: 940 },
+        };
+      },
+      async listWallpapers(): Promise<WallpaperList> {
+        return { items: demoWallpapers(), current: 'solid' };
+      },
+    };
+    await renderApp(api);
+    expect(cssVar('--wall')).toBe('none');
+    expect(cssVar('--bg-blur')).toBe('16px');
+    expect(cssVar('--frost-scale')).toBe('0.5');
+    expect(cssVar('--saturation-scale')).toBe('0.5');
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.29)');
+    expect(cssVar('--border')).toBe('rgba(255, 255, 255, 0.036)');
+
+    const panel = openPanel();
+    expect(within(panel).getByText('当前壁纸：纯色背景')).toBeTruthy();
+    expect(sliderValue(panel, '背景模糊')).toBe('16');
+    expect(sliderValue(panel, '磨砂强度')).toBe('50');
+    expect(sliderValue(panel, '玻璃透明度')).toBe('100');
+    expect(sliderValue(panel, '色彩浓度')).toBe('50');
+    expect(sliderValue(panel, '边缘高光')).toBe('40');
+
+    fireEvent.click(within(panel).getByRole('button', { name: '恢复默认' }));
+    // 立即预览默认壁纸 + 默认参数。
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--wall-pos')).toBe('50% 42%');
+    expect(cssVar('--bg-blur')).toBe('0px');
+    expect(cssVar('--frost-scale')).toBe('1');
+    expect(cssVar('--saturation-scale')).toBe('1');
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.58)');
+    expect(cssVar('--border')).toBe('rgba(255, 255, 255, 0.09)');
+    expect(within(panel).getByText('当前壁纸：星空之城 4K')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).getByRole('button', { name: '纯色背景' }).getAttribute('aria-pressed')).toBe('false');
+    expect(sliderValue(panel, '背景模糊')).toBe('0');
+    expect(sliderValue(panel, '磨砂强度')).toBe('100');
+    expect(sliderValue(panel, '玻璃透明度')).toBe('0');
+    expect(sliderValue(panel, '色彩浓度')).toBe('100');
+    expect(sliderValue(panel, '边缘高光')).toBe('100');
+    // 未应用前不写设置。
+    expect(setSettings).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+
+    fireEvent.click(within(panel).getByRole('button', { name: '应用' }));
+    expect(await screen.findByText('壁纸设置已应用')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    });
+    expect(setSettings).toHaveBeenCalledTimes(1);
+    expect(setSettings).toHaveBeenCalledWith({
+      theme: 'dark',
+      wallpaper: 'builtin:star-city.jpg',
+      wallpaper_tuning: DEFAULT_TUNING,
+      window: { width: 1500, height: 940 },
+    });
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('builtin:star-city.jpg');
+    expect(JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null')).toEqual(DEFAULT_TUNING);
+  });
+
+  it('切换壁纸预览：先预加载大图，失败保留原预览与暂存壁纸并 toast「壁纸加载失败」', async () => {
+    vi.stubGlobal('Image', MockImage);
+    const demo = createDemoApi();
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = { ...demo, setSettings };
+    await renderApp(api);
+    const panel = openPanel();
+    setSlider(panel, '磨砂强度', 70);
+
+    fireEvent.click(within(panel).getByRole('button', { name: '你的名字' }));
+    const pending = MockImage.latest();
+    if (pending === undefined) throw new Error('点选壁纸后应发起预加载');
+    expect(pending.src).toBe('/wallpapers/your-name.jpg');
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    completeLatestImage('load');
+    await waitFor(() => {
+      expect(cssVar('--wall')).toContain('/wallpapers/your-name.jpg');
+    });
+    expect(within(panel).getByRole('button', { name: '你的名字' }).getAttribute('aria-pressed')).toBe('true');
+
     fireEvent.click(within(panel).getByRole('button', { name: 'Walk in the rain' }));
     const failing = MockImage.latest();
     if (failing === undefined) throw new Error('点选壁纸后应发起预加载');
@@ -912,14 +1346,167 @@ describe('壁纸面板与回退逻辑', () => {
     await waitFor(() => {
       expect(screen.getByText('壁纸加载失败')).toBeTruthy();
     });
-    expect(root.style.getPropertyValue('--wall')).toBe('none');
-    expect(within(panel).getByRole('button', { name: '纯色背景' }).getAttribute('aria-pressed')).toBe('true');
+    // 失败：保留原预览与暂存壁纸，参数暂存不变，不写设置。
+    expect(cssVar('--wall')).toContain('/wallpapers/your-name.jpg');
+    expect(cssVar('--wall-pos')).toBe('50% 35%');
+    expect(within(panel).getByRole('button', { name: '你的名字' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).getByRole('button', { name: 'Walk in the rain' }).getAttribute('aria-pressed')).toBe('false');
+    expect(within(panel).getByText('当前壁纸：你的名字')).toBeTruthy();
+    expect(sliderValue(panel, '磨砂强度')).toBe('70');
+    expect(setSettings).not.toHaveBeenCalled();
 
-    // Esc 关闭面板
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(within(panel).getByRole('button', { name: '应用' }));
+    expect(await screen.findByText('壁纸设置已应用')).toBeTruthy();
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: '壁纸' })).toBeNull();
+      expect(setSettings).toHaveBeenCalledTimes(1);
     });
+    expect(setSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        wallpaper: 'builtin:your-name.jpg',
+        wallpaper_tuning: {
+          background_blur: 0,
+          frost: 70,
+          glass_transparency: 0,
+          saturation: 100,
+          edge_highlight: 100,
+        },
+      }),
+    );
+  });
+
+  it('启动恢复保存的参数（浅色主题按浅色基准立即生效）；切换主题按新主题基准重算且参数保持', async () => {
+    vi.stubGlobal('Image', MockImage);
+    const demo = createDemoApi();
+    const savedTuning = {
+      background_blur: 10,
+      frost: 50,
+      glass_transparency: 50,
+      saturation: 150,
+      edge_highlight: 50,
+    };
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = {
+      ...demo,
+      setSettings,
+      async getSettings() {
+        return {
+          theme: 'light',
+          wallpaper: 'builtin:star-city.jpg',
+          wallpaper_tuning: savedTuning,
+          window: { width: 1500, height: 940 },
+        };
+      },
+    };
+    await renderApp(api);
+    const root = document.documentElement;
+    expect(root.dataset.theme).toBe('light');
+    expect(cssVar('--bg-blur')).toBe('10px');
+    expect(cssVar('--frost-scale')).toBe('0.5');
+    expect(cssVar('--saturation-scale')).toBe('1.5');
+    expect(cssVar('--surface')).toBe('rgba(255, 255, 255, 0.495)');
+    expect(cssVar('--side-bg')).toBe('rgba(255, 255, 255, 0.435)');
+    expect(cssVar('--drawer-bg')).toBe('rgba(250, 251, 253, 0.675)');
+    expect(cssVar('--border')).toBe('rgba(15, 23, 42, 0.05)');
+    expect(cssVar('--border-2')).toBe('rgba(15, 23, 42, 0.1)');
+    expect(cssVar('--window-border')).toBe('rgba(15, 23, 42, 0.05)');
+    expect(setSettings).not.toHaveBeenCalled();
+
+    // 切到深色：用同一组已保存参数按深色基准重算，不叠加浅色旧覆盖。
+    fireEvent.click(screen.getByRole('button', { name: '切换到深色主题' }));
+    expect(root.dataset.theme).toBe('dark');
+    expect(cssVar('--bg-blur')).toBe('10px');
+    expect(cssVar('--frost-scale')).toBe('0.5');
+    expect(cssVar('--saturation-scale')).toBe('1.5');
+    expect(cssVar('--surface')).toBe('rgba(11, 15, 24, 0.435)');
+    expect(cssVar('--side-bg')).toBe('rgba(8, 11, 18, 0.4125)');
+    expect(cssVar('--drawer-bg')).toBe('rgba(11, 15, 24, 0.645)');
+    expect(cssVar('--border')).toBe('rgba(255, 255, 255, 0.045)');
+    expect(cssVar('--border-2')).toBe('rgba(255, 255, 255, 0.085)');
+    expect(cssVar('--window-border')).toBe('rgba(255, 255, 255, 0.06)');
+    await waitFor(() => {
+      expect(window.localStorage.getItem('spacelume.theme')).toBe('dark');
+    });
+    expect(JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null')).toEqual(savedTuning);
+
+    // 切回浅色：恢复浅色基准值。
+    fireEvent.click(screen.getByRole('button', { name: '切换到浅色主题' }));
+    expect(root.dataset.theme).toBe('light');
+    expect(cssVar('--surface')).toBe('rgba(255, 255, 255, 0.495)');
+    expect(cssVar('--border')).toBe('rgba(15, 23, 42, 0.05)');
+    await waitFor(() => {
+      expect(window.localStorage.getItem('spacelume.theme')).toBe('light');
+    });
+  });
+
+  it('打开面板发现当前已保存壁纸失效：回退默认并 toast，基准/预览按回退后的默认处理', async () => {
+    vi.stubGlobal('Image', MockImage);
+    const demo = createDemoApi();
+    const all = demoWallpapers();
+    const withoutYourName = all.filter((item) => item.id !== 'builtin:your-name.jpg');
+    const savedTuning = {
+      background_blur: 6,
+      frost: 80,
+      glass_transparency: 20,
+      saturation: 120,
+      edge_highlight: 60,
+    };
+    const listWallpapers = vi
+      .fn<SpacelumeApi['listWallpapers']>()
+      .mockResolvedValueOnce({ items: all, current: 'builtin:your-name.jpg' })
+      .mockResolvedValueOnce({ items: withoutYourName, current: 'builtin:star-city.jpg' });
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = {
+      ...demo,
+      mode: 'tauri',
+      listWallpapers,
+      setSettings,
+      async getSettings() {
+        return {
+          theme: 'dark',
+          wallpaper: 'builtin:your-name.jpg',
+          wallpaper_tuning: savedTuning,
+          window: { width: 1500, height: 940 },
+        };
+      },
+    };
+    await renderApp(api);
+    const pending = MockImage.latest();
+    if (pending === undefined) throw new Error('启动应预加载已保存的当前壁纸');
+    expect(pending.src).toBe('/wallpapers/your-name.jpg');
+    completeLatestImage('load');
+    await waitFor(() => {
+      expect(cssVar('--wall')).toContain('/wallpapers/your-name.jpg');
+    });
+    expect(cssVar('--bg-blur')).toBe('6px');
+
+    fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
+    expect(await screen.findByText('当前壁纸已失效，已恢复默认壁纸')).toBeTruthy();
+    const panel = screen.getByRole('dialog', { name: '壁纸设置' });
+    await waitFor(() => {
+      expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+      expect(setSettings).toHaveBeenCalledTimes(1);
+    });
+    expect(cssVar('--wall-pos')).toBe('50% 42%');
+    expect(within(panel).getByText('当前壁纸：星空之城 4K')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).queryByRole('button', { name: '你的名字' })).toBeNull();
+    // 基准参数仍是已保存的参数（只有壁纸失效回退，参数不动）。
+    expect(cssVar('--bg-blur')).toBe('6px');
+    expect(cssVar('--frost-scale')).toBe('0.8');
+    expect(setSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ wallpaper: 'builtin:star-city.jpg', wallpaper_tuning: savedTuning }),
+    );
+    await waitFor(() => {
+      expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('builtin:star-city.jpg');
+    });
+
+    // 取消：回滚到回退后的默认壁纸基准（不是失效的旧标识），且不再写设置。
+    fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--wall-pos')).toBe('50% 42%');
+    expect(cssVar('--bg-blur')).toBe('6px');
+    expect(setSettings).toHaveBeenCalledTimes(1);
   });
 
   it('初始化以 list_wallpapers().current 为准（不用 settings.wallpaper 设背景）；失效 current 回退默认', async () => {
@@ -932,6 +1519,7 @@ describe('壁纸面板与回退逻辑', () => {
         return {
           theme: 'dark',
           wallpaper: 'user:deleted.png',
+          wallpaper_tuning: DEFAULT_TUNING,
           window: { width: 1500, height: 940 },
         };
       },
@@ -940,10 +1528,10 @@ describe('壁纸面板与回退逻辑', () => {
       },
     };
     const first = await renderApp(invalidCurrentApi);
-    const root = document.documentElement;
-    expect(root.style.getPropertyValue('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
     fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
-    expect(screen.getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+    const firstPanel = screen.getByRole('dialog', { name: '壁纸设置' });
+    expect(within(firstPanel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
     first.unmount();
 
     // settings.wallpaper 是默认，但 list.current 是「你的名字」：必须以后者为准
@@ -954,6 +1542,7 @@ describe('壁纸面板与回退逻辑', () => {
         return {
           theme: 'dark',
           wallpaper: 'builtin:star-city.jpg',
+          wallpaper_tuning: DEFAULT_TUNING,
           window: { width: 1500, height: 940 },
         };
       },
@@ -967,10 +1556,11 @@ describe('壁纸面板与回退逻辑', () => {
     expect(pending.src).toBe('/wallpapers/your-name.jpg');
     completeLatestImage('load');
     await waitFor(() => {
-      expect(root.style.getPropertyValue('--wall')).toContain('/wallpapers/your-name.jpg');
+      expect(cssVar('--wall')).toContain('/wallpapers/your-name.jpg');
     });
     fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
-    expect(screen.getByRole('button', { name: '你的名字' }).getAttribute('aria-pressed')).toBe('true');
+    const secondPanel = screen.getByRole('dialog', { name: '壁纸设置' });
+    expect(within(secondPanel).getByRole('button', { name: '你的名字' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('当前用户壁纸加载失败 → 回退默认 builtin:star-city.jpg 并提示', async () => {
@@ -1001,22 +1591,25 @@ describe('壁纸面板与回退逻辑', () => {
     expect(pending.src).toBe('asset://localhost/mine.png');
     completeLatestImage('error');
     await waitFor(() => {
-      expect(document.documentElement.style.getPropertyValue('--wall')).toContain('/wallpapers/star-city.jpg');
+      expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
     });
     expect(screen.getByText('当前壁纸不可用，已恢复默认壁纸')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
-    expect(screen.getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'mine' }).getAttribute('aria-pressed')).toBe('false');
+    const panel = screen.getByRole('dialog', { name: '壁纸设置' });
+    expect(within(panel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).getByRole('button', { name: 'mine' }).getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('纯浏览器选本地图片：演示模式下触发文件输入并做会话内预览（不支持的格式提示）', async () => {
+  it('纯浏览器选本地图片：演示模式下触发文件输入，只做会话内预览（不写设置），应用后写入壁纸', async () => {
     vi.stubGlobal('Image', MockImage);
     const createObjectURL = vi.fn((_file: Blob): string => 'blob:local-wallpaper');
     const revokeObjectURL = vi.fn((_url: string): void => {});
     vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
-    await renderApp();
-    fireEvent.click(screen.getByRole('button', { name: '壁纸' }));
-    const panel = screen.getByRole('dialog', { name: '壁纸' });
+    const demo = createDemoApi();
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = { ...demo, setSettings };
+    await renderApp(api);
+    const panel = openPanel();
     const input = within(panel).getByLabelText('选择本地壁纸图片') as HTMLInputElement;
 
     const avif = new File(['x'], 'photo.avif', { type: 'image/avif' });
@@ -1032,9 +1625,128 @@ describe('壁纸面板与回退逻辑', () => {
     expect(pending.src).toBe('blob:local-wallpaper');
     completeLatestImage('load');
     await waitFor(() => {
-      expect(document.documentElement.style.getPropertyValue('--wall')).toContain('blob:local-wallpaper');
+      expect(cssVar('--wall')).toContain('blob:local-wallpaper');
     });
-    expect(screen.getByText('壁纸：我的壁纸')).toBeTruthy();
+    // 只预览：不弹旧的「壁纸：」toast、不写设置。
+    expect(screen.queryByText('壁纸：我的壁纸')).toBeNull();
     expect(within(panel).getByRole('button', { name: '我的壁纸' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).getByText('当前壁纸：我的壁纸')).toBeTruthy();
+    expect(setSettings).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+
+    fireEvent.click(within(panel).getByRole('button', { name: '应用' }));
+    expect(await screen.findByText('壁纸设置已应用')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '壁纸设置' })).toBeNull();
+    });
+    expect(setSettings).toHaveBeenCalledTimes(1);
+    expect(setSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ wallpaper: 'user:我的壁纸.PNG', wallpaper_tuning: DEFAULT_TUNING }),
+    );
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBe('user:我的壁纸.PNG');
+    expect(JSON.parse(window.localStorage.getItem('spacelume.wallpaper_tuning') ?? 'null')).toEqual(DEFAULT_TUNING);
+  });
+
+  it('纯浏览器本地选图加载失败：toast「壁纸加载失败」并释放本次 ObjectURL，不进入列表', async () => {
+    vi.stubGlobal('Image', MockImage);
+    const createObjectURL = vi.fn((_file: Blob): string => 'blob:broken-wallpaper');
+    const revokeObjectURL = vi.fn((_url: string): void => {});
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    await renderApp();
+    const panel = openPanel();
+    const input = within(panel).getByLabelText('选择本地壁纸图片') as HTMLInputElement;
+    const png = new File(['x'], '坏图.PNG', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [png] } });
+    const pending = MockImage.latest();
+    if (pending === undefined) throw new Error('本地图片应走预加载');
+    completeLatestImage('error');
+    await waitFor(() => {
+      expect(screen.getByText('壁纸加载失败')).toBeTruthy();
+    });
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:broken-wallpaper');
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(within(panel).queryByRole('button', { name: '坏图' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Tauri 模式导入：调用导入并重扫，只暂存预览不写设置；取消回滚且副本仍在列表，不写设置', async () => {
+    vi.stubGlobal('Image', MockImage);
+    const demo = createDemoApi();
+    const builtin = demoWallpapers();
+    const userPath = 'C:\\data\\wallpapers\\abc123.png';
+    const userItem: WallpaperItem = {
+      id: 'user:abc123.png',
+      name: 'abc123',
+      kind: 'user',
+      path: userPath,
+      url: 'asset://localhost/abc123.png',
+    };
+    const solid = builtin.filter((item) => item.kind === 'solid');
+    const images = builtin.filter((item) => item.kind !== 'solid');
+    const before = [...images, ...solid];
+    const after = [...images, userItem, ...solid];
+    const listWallpapers = vi
+      .fn<SpacelumeApi['listWallpapers']>()
+      .mockResolvedValueOnce({ items: before, current: 'builtin:star-city.jpg' })
+      .mockResolvedValueOnce({ items: before, current: 'builtin:star-city.jpg' })
+      .mockResolvedValue({ items: after, current: 'builtin:star-city.jpg' });
+    const importWallpaper = vi.fn(async () => ({
+      id: userItem.id,
+      name: userItem.name,
+      path: userPath,
+    }));
+    const setSettings = vi.fn(async (settings: Settings) => demo.setSettings(settings));
+    const api: SpacelumeApi = {
+      ...demo,
+      mode: 'tauri',
+      async getSettings() {
+        return {
+          theme: 'dark',
+          wallpaper: 'builtin:star-city.jpg',
+          wallpaper_tuning: DEFAULT_TUNING,
+          window: { width: 1500, height: 940 },
+        };
+      },
+      listWallpapers,
+      importWallpaper,
+      setSettings,
+    };
+    await renderApp(api);
+    expect(listWallpapers).toHaveBeenCalledTimes(1);
+    const panel = openPanel();
+    await waitFor(() => {
+      expect(listWallpapers).toHaveBeenCalledTimes(2);
+    });
+
+    fireEvent.click(within(panel).getByRole('button', { name: '选择本地图片…' }));
+    await waitFor(() => {
+      expect(importWallpaper).toHaveBeenCalledTimes(1);
+      expect(MockImage.instances).toHaveLength(1);
+    });
+    const pending = MockImage.latest();
+    if (pending === undefined) throw new Error('导入后应预加载新壁纸');
+    expect(pending.src).toBe('asset://localhost/abc123.png');
+    completeLatestImage('load');
+    await waitFor(() => {
+      expect(cssVar('--wall')).toContain('asset://localhost/abc123.png');
+    });
+    expect(within(panel).getByRole('button', { name: 'abc123' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(panel).getByText('当前壁纸：abc123')).toBeTruthy();
+    // 导入只暂存：未写设置/未写 localStorage。
+    expect(setSettings).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('spacelume.wallpaper')).toBeNull();
+    expect(window.localStorage.getItem('spacelume.wallpaper_tuning')).toBeNull();
+
+    // 取消：回滚预览，不写设置；副本（列表项）仍在（Tauri 副本立即落盘，取消不删除）。
+    fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+    expect(cssVar('--wall')).toContain('/wallpapers/star-city.jpg');
+    expect(setSettings).not.toHaveBeenCalled();
+    const reopened = openPanel();
+    await waitFor(() => {
+      expect(listWallpapers).toHaveBeenCalledTimes(4);
+    });
+    expect(within(reopened).getByRole('button', { name: 'abc123' })).toBeTruthy();
+    expect(within(reopened).getByRole('button', { name: '星空之城 4K' }).getAttribute('aria-pressed')).toBe('true');
+    expect(importWallpaper).toHaveBeenCalledTimes(1);
   });
 });
