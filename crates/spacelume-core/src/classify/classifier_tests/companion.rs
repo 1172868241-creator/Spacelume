@@ -1770,3 +1770,629 @@ fn rockstar_games_client_components_claim_and_keep_launcher_root() {
         CAT_APP
     );
 }
+
+// ---------------------------------------------------------------------------
+// 2026-12-31 补充规则：UU / EA / Hikari Field 游戏库 / QMT / Steam common 兜底
+// ---------------------------------------------------------------------------
+
+#[test]
+fn netease_uu_data_claims_only_netease_uu_under_roaming_or_local() {
+    let tree = D::new().dir(
+        "Users",
+        D::new().dir(
+            "User",
+            D::new().dir(
+                "AppData",
+                D::new()
+                    .dir(
+                        "Roaming",
+                        D::new()
+                            .dir(
+                                "Netease",
+                                D::new()
+                                    .dir(
+                                        "UU",
+                                        D::new()
+                                            .dir("cef", D::new().file("libcef.dll"))
+                                            .dir("webview2cache", D::new().file("cache.dat"))
+                                            .file("state.dat"),
+                                    )
+                                    .dir("Other", D::new().file("other.dat")),
+                            )
+                            .dir("Tencent", D::new().dir("UU", D::new().file("x.dat"))),
+                    )
+                    .dir(
+                        "Local",
+                        D::new()
+                            .dir(
+                                "Netease",
+                                D::new().dir("UU", D::new().file("local-cache.dat")),
+                            )
+                            .dir("Other", D::new().dir("UU", D::new().file("other.dat"))),
+                    ),
+            ),
+        ),
+    );
+    let areas = test_areas(&tree, "Users\\User");
+    let apps = vec![registered_app(
+        "app:uu",
+        "UU加速器",
+        "Program Files (x86)\\Netease\\UU\\uu_launcher.exe",
+        &[],
+    )];
+    let out = run(&tree, apps, &CiMap::new(), Some(areas.clone()));
+
+    for rel in [
+        "Users\\User\\AppData\\Roaming\\Netease\\UU",
+        "Users\\User\\AppData\\Local\\Netease\\UU",
+    ] {
+        let f = out.folder(rel);
+        assert!(f.protect, "{rel} 应受只读保护");
+        let b = f
+            .boundary
+            .as_ref()
+            .unwrap_or_else(|| panic!("缺少 UU 应用数据边界：{rel}"));
+        assert_eq!(b.category, CAT_APP, "{rel}");
+        assert_eq!(b.owner, "app:uu", "{rel}");
+        assert_eq!(b.title, "UU加速器", "{rel}");
+        assert_eq!(b.role, "应用数据", "{rel}");
+        assert!(
+            b.reason.contains("网易 UU 加速器") && b.reason.contains("只读保护"),
+            "{rel}: {}",
+            b.reason
+        );
+    }
+    for (rel, want) in [
+        (
+            "Users\\User\\AppData\\Roaming\\Netease\\UU\\cef\\libcef.dll",
+            CAT_APP,
+        ),
+        (
+            "Users\\User\\AppData\\Roaming\\Netease\\UU\\webview2cache\\cache.dat",
+            CAT_APP,
+        ),
+        (
+            "Users\\User\\AppData\\Local\\Netease\\UU\\local-cache.dat",
+            CAT_APP,
+        ),
+    ] {
+        let o = out.own(rel);
+        assert_eq!(o.category, want, "{rel}");
+        assert_eq!(o.owner, "app:uu", "{rel}");
+        assert_eq!(o.role, "应用数据", "{rel}");
+    }
+    for rel in [
+        "Users\\User\\AppData\\Roaming\\Tencent\\UU",
+        "Users\\User\\AppData\\Local\\Other\\UU",
+    ] {
+        let f = out.folder(rel);
+        assert!(
+            f.boundary
+                .as_ref()
+                .is_none_or(|b| b.owner != "app:uu" && b.role != "应用数据"),
+            "{rel} 不应被认作 UU 应用数据"
+        );
+    }
+    assert!(
+        out.folder("Users\\User\\AppData\\Roaming\\Netease\\Other")
+            .boundary
+            .as_ref()
+            .is_none_or(|b| b.owner != "app:uu")
+    );
+
+    // 未安装 UU 加速器时不认
+    let none = run(&tree, Vec::new(), &CiMap::new(), Some(areas));
+    let root = none.folder("Users\\User\\AppData\\Roaming\\Netease\\UU");
+    assert!(root.boundary.is_none());
+    assert!(!root.protect);
+    assert_ne!(
+        none.own("Users\\User\\AppData\\Roaming\\Netease\\UU\\cef\\libcef.dll")
+            .category,
+        CAT_APP
+    );
+}
+
+#[test]
+fn ea_client_components_claim_program_files_and_keep_registered_root() {
+    let tree = D::new()
+        .dir(
+            "Program Files",
+            D::new()
+                .dir(
+                    "Electronic Arts",
+                    D::new().file("root.dat").dir(
+                        "EA Desktop",
+                        D::new()
+                            .dir(
+                                "EA Desktop",
+                                D::new()
+                                    .file("EAapp.exe")
+                                    .file("图片.png")
+                                    .dir("bearer", D::new().file("token.dat")),
+                            )
+                            .dir(
+                                "StagedEADesktop",
+                                D::new().dir("EA Desktop", D::new().file("staged.dat")),
+                            )
+                            .dir("VC", D::new().file("vcredist.dll")),
+                    ),
+                )
+                .dir("Other", D::new().file("other.dat")),
+        )
+        .dir(
+            "Program Files (x86)",
+            D::new()
+                .dir(
+                    "Electronic Arts",
+                    D::new().dir("EA Desktop", D::new().file("x86.dll")),
+                )
+                .dir("Other", D::new().file("other.dat")),
+        )
+        .dir(
+            "Other",
+            D::new().dir("Electronic Arts", D::new().file("not-programs.dat")),
+        );
+    let areas = test_areas(&tree, "User");
+    let apps = vec![registered_app(
+        "app:ea",
+        "EA app",
+        "Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EAapp.exe",
+        &[(
+            "Program Files\\Electronic Arts\\EA Desktop\\EA Desktop",
+            "应用本体",
+        )],
+    )];
+    let out = run(&tree, apps, &CiMap::new(), Some(areas.clone()));
+
+    for rel in [
+        "Program Files\\Electronic Arts",
+        "Program Files (x86)\\Electronic Arts",
+    ] {
+        let f = out.folder(rel);
+        assert!(f.protect, "{rel} 应受只读保护");
+        let b = f
+            .boundary
+            .as_ref()
+            .unwrap_or_else(|| panic!("缺少 EA 客户端组件边界：{rel}"));
+        assert_eq!(b.category, CAT_APP, "{rel}");
+        assert_eq!(b.owner, "app:ea", "{rel}");
+        assert_eq!(b.title, "EA app", "{rel}");
+        assert_eq!(b.role, "客户端组件", "{rel}");
+        assert!(
+            b.reason.contains("EA 客户端（EA app）") && b.reason.contains("只读保护"),
+            "{rel}: {}",
+            b.reason
+        );
+    }
+    // StagedEADesktop / VC 与根目录散落文件继承客户端组件
+    for rel in [
+        "Program Files\\Electronic Arts\\root.dat",
+        "Program Files\\Electronic Arts\\EA Desktop\\StagedEADesktop\\EA Desktop\\staged.dat",
+        "Program Files\\Electronic Arts\\EA Desktop\\VC\\vcredist.dll",
+        "Program Files (x86)\\Electronic Arts\\EA Desktop\\x86.dll",
+    ] {
+        let o = out.own(rel);
+        assert_eq!(o.category, CAT_APP, "{rel}");
+        assert_eq!(o.owner, "app:ea", "{rel}");
+        assert_eq!(o.title, "EA app", "{rel}");
+        assert_eq!(o.role, "客户端组件", "{rel}");
+    }
+    let staged = out.folder("Program Files\\Electronic Arts\\EA Desktop\\StagedEADesktop");
+    assert_eq!(
+        staged.boundary.as_ref().map(|b| b.role.as_str()),
+        Some("客户端组件")
+    );
+
+    // 已登记 EA Desktop 根保持应用本体与原文件归属
+    let desktop = out.folder("Program Files\\Electronic Arts\\EA Desktop\\EA Desktop");
+    let db = desktop.boundary.as_ref().unwrap();
+    assert_eq!(db.category, CAT_APP);
+    assert_eq!(db.owner, "app:ea");
+    assert_eq!(db.title, "EA app");
+    assert_eq!(db.role, "应用本体");
+    for rel in [
+        "Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EAapp.exe",
+        "Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\图片.png",
+        "Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\bearer\\token.dat",
+    ] {
+        let o = out.own(rel);
+        assert_eq!(o.category, CAT_APP, "{rel}");
+        assert_eq!(o.owner, "app:ea", "{rel}");
+        assert_eq!(o.role, "应用本体", "{rel}");
+    }
+
+    // 其它位置同名目录不认
+    for rel in ["Program Files\\Other", "Other\\Electronic Arts"] {
+        let f = out.folder(rel);
+        assert!(
+            f.boundary
+                .as_ref()
+                .is_none_or(|b| b.owner != "app:ea" && b.role != "客户端组件"),
+            "{rel} 不应被认作 EA 客户端组件"
+        );
+    }
+
+    // 未安装 EA app 时不认
+    let none = run(&tree, Vec::new(), &CiMap::new(), Some(areas));
+    let root = none.folder("Program Files\\Electronic Arts");
+    assert!(root.boundary.is_none());
+    assert!(!root.protect);
+    assert_ne!(
+        none.own("Program Files\\Electronic Arts\\EA Desktop\\VC\\vcredist.dll")
+            .category,
+        CAT_APP
+    );
+}
+
+#[test]
+fn hikari_field_games_library_is_game_and_requires_client() {
+    let tree = D::new()
+        .dir(
+            "HikariFieldGames",
+            D::new()
+                .dir(
+                    "TenShiSouZou",
+                    D::new()
+                        .file("TenShi.exe")
+                        .file("data.xp3")
+                        .file("bg.arc")
+                        .file("cover.png")
+                        .file("unknown.bin"),
+                )
+                .dir(
+                    "Magical_Charming",
+                    D::new()
+                        .file("arc.xp3")
+                        .file("系统.arc")
+                        .dir("save", D::new().file("data.ksd")),
+                ),
+        )
+        .dir(
+            "HikariFieldCopies",
+            D::new().file("copy.xp3").file("普通图片.png"),
+        );
+    let apps = vec![registered_app(
+        "app:hikari",
+        "HIKARI FIELD CLIENT",
+        "Program Files\\HIKARI FIELD CLIENT\\HIKARI FIELD CLIENT.exe",
+        &[("Program Files\\HIKARI FIELD CLIENT", "应用本体")],
+    )];
+    let areas = test_areas(&tree, "User");
+    let out = run(&tree, apps, &CiMap::new(), Some(areas));
+
+    let root = out.folder("HikariFieldGames");
+    assert!(root.protect, "HikariFieldGames 应受只读保护");
+    let rb = root
+        .boundary
+        .as_ref()
+        .unwrap_or_else(|| panic!("缺少 Hikari Field 游戏库边界"));
+    assert_eq!(rb.category, CAT_GAME);
+    assert_eq!(rb.owner, "app:hikari");
+    assert_eq!(rb.title, "HIKARI FIELD CLIENT");
+    assert_eq!(rb.role, "游戏库");
+    assert!(
+        rb.reason.contains("Hikari Field") && rb.reason.contains("只读保护"),
+        "{}",
+        rb.reason
+    );
+    let child = out.folder("HikariFieldGames\\TenShiSouZou");
+    let cb = child
+        .boundary
+        .as_ref()
+        .unwrap_or_else(|| panic!("子目录应继承游戏库边界"));
+    assert_eq!(cb.category, CAT_GAME);
+    assert_eq!(cb.owner, "app:hikari");
+    assert_eq!(cb.role, "游戏库");
+    for rel in [
+        "HikariFieldGames\\TenShiSouZou\\TenShi.exe",
+        "HikariFieldGames\\TenShiSouZou\\data.xp3",
+        "HikariFieldGames\\TenShiSouZou\\bg.arc",
+        "HikariFieldGames\\TenShiSouZou\\cover.png",
+        "HikariFieldGames\\TenShiSouZou\\unknown.bin",
+        "HikariFieldGames\\Magical_Charming\\arc.xp3",
+        "HikariFieldGames\\Magical_Charming\\系统.arc",
+    ] {
+        let o = out.own(rel);
+        assert_eq!(o.category, CAT_GAME, "{rel}");
+        assert_eq!(o.owner, "app:hikari", "{rel}");
+        assert_eq!(o.title, "HIKARI FIELD CLIENT", "{rel}");
+        assert_eq!(o.role, "游戏库", "{rel}");
+    }
+    // 游戏存档子目录保留既有的「游戏存档」角色，归属仍是游戏库应用
+    let save = out.own("HikariFieldGames\\Magical_Charming\\save\\data.ksd");
+    assert_eq!(save.category, CAT_GAME);
+    assert_eq!(save.owner, "app:hikari");
+    assert_eq!(save.title, "HIKARI FIELD CLIENT");
+    assert_eq!(save.role, "游戏存档");
+    // 其它同名片段/普通游戏资源目录不被认领
+    assert!(
+        out.own("HikariFieldCopies\\copy.xp3").category != CAT_GAME,
+        "命名不同的目录不应命中 Hikari 游戏库"
+    );
+
+    // 未安装 HIKARI FIELD CLIENT 时不认、不建 local-game
+    let none = run(
+        &tree,
+        Vec::new(),
+        &CiMap::new(),
+        Some(test_areas(&tree, "User")),
+    );
+    let root_none = none.folder("HikariFieldGames");
+    assert!(root_none.boundary.is_none());
+    assert!(!root_none.protect);
+    assert_ne!(
+        none.own("HikariFieldGames\\TenShiSouZou\\data.xp3")
+            .category,
+        CAT_GAME
+    );
+    assert!(
+        none.files
+            .values()
+            .all(|o| !o.owner.starts_with("local-game:"))
+    );
+}
+
+#[test]
+fn qmt_trading_terminal_structure_claims_as_app() {
+    let tree = D::new()
+        .dir(
+            "江海证券QMT实盘_交易",
+            D::new()
+                .file("readme.txt")
+                .dir(
+                    "bin.x64",
+                    D::new()
+                        .file("XtItClient.exe")
+                        .file("XtMiniQmt.exe")
+                        .file("lib.dll"),
+                )
+                .dir("datadir", D::new().dir("Finance", D::new().file("SH.dat")))
+                .dir("userdata", D::new().file("user.cfg"))
+                .dir("config", D::new().file("cfg.json"))
+                .dir("luaScripts", D::new().file("s.lua")),
+        )
+        .dir(
+            "qmt_live",
+            D::new()
+                .dir("bin.x64", D::new().file("XtMiniQmt.exe"))
+                .dir("datadir", D::new().file("quote.dat"))
+                .dir("userdata", D::new().file("user.cfg")),
+        )
+        .dir(
+            "QMT小工具",
+            D::new()
+                .dir("bin.x64", D::new().file("tool.exe"))
+                .dir("datadir", D::new().file("a.dat"))
+                .file("userdata"),
+        )
+        .dir(
+            "交易终端",
+            D::new()
+                .dir("bin.x64", D::new().file("trade.exe"))
+                .dir("datadir", D::new().file("b.dat"))
+                .dir("userdata", D::new().file("user.cfg")),
+        );
+    let out = run(&tree, Vec::new(), &CiMap::new(), None);
+
+    for rel in ["江海证券QMT实盘_交易", "qmt_live"] {
+        let f = out.folder(rel);
+        assert!(f.protect, "{rel} 应受只读保护");
+        let b = f
+            .boundary
+            .as_ref()
+            .unwrap_or_else(|| panic!("缺少 QMT 边界：{rel}"));
+        assert_eq!(b.category, CAT_APP, "{rel}");
+        assert_eq!(b.owner, "local-app:QMT 量化交易终端", "{rel}");
+        assert_eq!(b.title, "QMT 量化交易终端", "{rel}");
+        assert_eq!(b.role, "应用本体", "{rel}");
+        assert!(
+            b.reason.contains("QMT 量化交易终端") && b.reason.contains("只读保护"),
+            "{rel}: {}",
+            b.reason
+        );
+    }
+    for rel in [
+        "江海证券QMT实盘_交易\\readme.txt",
+        "江海证券QMT实盘_交易\\bin.x64\\XtItClient.exe",
+        "江海证券QMT实盘_交易\\bin.x64\\lib.dll",
+        "江海证券QMT实盘_交易\\datadir\\Finance\\SH.dat",
+        "江海证券QMT实盘_交易\\userdata\\user.cfg",
+        "江海证券QMT实盘_交易\\config\\cfg.json",
+        "qmt_live\\datadir\\quote.dat",
+    ] {
+        let o = out.own(rel);
+        assert_eq!(o.category, CAT_APP, "{rel}");
+        assert_eq!(o.owner, "local-app:QMT 量化交易终端", "{rel}");
+        assert_eq!(o.title, "QMT 量化交易终端", "{rel}");
+        assert_eq!(o.role, "应用本体", "{rel}");
+    }
+    // 缺结构或名称不含 QMT 的目录不命中
+    for rel in ["QMT小工具", "交易终端"] {
+        let f = out.folder(rel);
+        assert!(
+            f.boundary
+                .as_ref()
+                .is_none_or(|b| !b.owner.starts_with("local-app:QMT")),
+            "{rel} 不应被认作 QMT 终端"
+        );
+    }
+    assert!(
+        out.own("QMT小工具\\datadir\\a.dat").category != CAT_APP,
+        "缺 userdata 目录的 QMT 片段不应认领"
+    );
+}
+
+#[test]
+fn steam_common_unregistered_game_is_game_and_keeps_registered_roots() {
+    let tree = D::new()
+        .dir(
+            "SteamLibrary",
+            D::new().dir(
+                "steamapps",
+                D::new()
+                    .dir(
+                        "common",
+                        D::new()
+                            .dir(
+                                "StellarBlade",
+                                D::new().file("_MODS-说明.md").dir(
+                                    "SB",
+                                    D::new()
+                                        .dir(
+                                            "Content",
+                                            D::new().dir(
+                                                "Paks",
+                                                D::new()
+                                                    .file("pakchunk0.ucas")
+                                                    .file("pakchunk0.utoc")
+                                                    .file("data.pak")
+                                                    .file("图片.png"),
+                                            ),
+                                        )
+                                        .dir(
+                                            "Binaries",
+                                            D::new()
+                                                .dir("Win64", D::new().file("StellarBlade.exe")),
+                                        ),
+                                ),
+                            )
+                            .dir(
+                                "Registered Game",
+                                D::new().file("game.exe").file("data.ucas"),
+                            )
+                            .dir(
+                                "Princess Project",
+                                D::new().file("www.bundle").file("index.html"),
+                            ),
+                    )
+                    .dir("downloading", D::new().dir("fake", D::new().file("a.dat"))),
+            ),
+        )
+        .dir(
+            "Program Files (x86)",
+            D::new().dir(
+                "Steam",
+                D::new().dir(
+                    "steamapps",
+                    D::new().dir(
+                        "common",
+                        D::new().dir("Steam Controller Configs", D::new().file("config.vdf")),
+                    ),
+                ),
+            ),
+        );
+    let apps = vec![
+        registered_app(
+            "app:steam",
+            "Steam",
+            "Program Files (x86)\\Steam\\steam.exe",
+            &[("Program Files (x86)\\Steam", "应用本体")],
+        ),
+        registered_app(
+            "app:registered",
+            "Registered Game",
+            "SteamLibrary\\steamapps\\common\\Registered Game\\game.exe",
+            &[(
+                "SteamLibrary\\steamapps\\common\\Registered Game",
+                "游戏本体",
+            )],
+        ),
+    ];
+    let out = run(&tree, apps, &CiMap::new(), None);
+
+    for (rel, title) in [
+        (
+            "SteamLibrary\\steamapps\\common\\StellarBlade",
+            "StellarBlade",
+        ),
+        (
+            "SteamLibrary\\steamapps\\common\\Princess Project",
+            "Princess Project",
+        ),
+    ] {
+        let f = out.folder(rel);
+        assert!(f.protect, "{rel} 应受只读保护");
+        let b = f
+            .boundary
+            .as_ref()
+            .unwrap_or_else(|| panic!("缺少 Steam common 游戏边界：{rel}"));
+        assert_eq!(b.category, CAT_GAME, "{rel}");
+        assert!(b.owner.starts_with("local-game:"), "{rel}: {}", b.owner);
+        assert_eq!(b.title, title, "{rel}");
+        assert_eq!(b.role, "游戏本体", "{rel}");
+        assert!(
+            b.reason.contains("Steam 游戏库 common") && b.reason.contains("本地清单缺失"),
+            "{rel}: {}",
+            b.reason
+        );
+    }
+    for rel in [
+        "SteamLibrary\\steamapps\\common\\StellarBlade\\_MODS-说明.md",
+        "SteamLibrary\\steamapps\\common\\StellarBlade\\SB\\Content\\Paks\\pakchunk0.ucas",
+        "SteamLibrary\\steamapps\\common\\StellarBlade\\SB\\Content\\Paks\\pakchunk0.utoc",
+        "SteamLibrary\\steamapps\\common\\StellarBlade\\SB\\Content\\Paks\\data.pak",
+        "SteamLibrary\\steamapps\\common\\StellarBlade\\SB\\Content\\Paks\\图片.png",
+        "SteamLibrary\\steamapps\\common\\StellarBlade\\SB\\Binaries\\Win64\\StellarBlade.exe",
+        "SteamLibrary\\steamapps\\common\\Princess Project\\www.bundle",
+        "SteamLibrary\\steamapps\\common\\Princess Project\\index.html",
+    ] {
+        let o = out.own(rel);
+        assert_eq!(o.category, CAT_GAME, "{rel}");
+        assert!(o.owner.starts_with("local-game:"), "{rel}: {}", o.owner);
+        let expected_title = if rel.contains("Princess Project") {
+            "Princess Project"
+        } else {
+            "StellarBlade"
+        };
+        assert_eq!(o.title, expected_title, "{rel}");
+        assert_eq!(o.role, "游戏本体", "{rel}");
+    }
+    assert_eq!(
+        out.own("SteamLibrary\\steamapps\\common\\StellarBlade\\SB\\Content\\Paks\\pakchunk0.ucas")
+            .owner,
+        out.folder("SteamLibrary\\steamapps\\common\\StellarBlade")
+            .boundary
+            .as_ref()
+            .map(|b| b.owner.as_str())
+            .unwrap_or_default()
+    );
+    // Playwright/Packages 等非 common 直系子目录不适用
+    assert_ne!(
+        out.own("SteamLibrary\\steamapps\\downloading\\fake\\a.dat")
+            .category,
+        CAT_GAME,
+        "steamapps 下非 common 子目录不应命中"
+    );
+
+    // 已登记游戏根保持应用登记归属，不被 local-game 兜底覆盖
+    let registered = out.folder("SteamLibrary\\steamapps\\common\\Registered Game");
+    let rb = registered
+        .boundary
+        .as_ref()
+        .unwrap_or_else(|| panic!("已登记游戏根缺少边界"));
+    assert_eq!(rb.owner, "app:registered");
+    assert_eq!(rb.title, "Registered Game");
+    assert_eq!(rb.role, "游戏本体");
+    assert_eq!(
+        out.own("SteamLibrary\\steamapps\\common\\Registered Game\\data.ucas")
+            .owner,
+        "app:registered"
+    );
+
+    // Steam 安装目录内部（已有应用边界）的 Steam Controller Configs 不被当成游戏
+    let configs =
+        out.folder("Program Files (x86)\\Steam\\steamapps\\common\\Steam Controller Configs");
+    let cb = configs
+        .boundary
+        .as_ref()
+        .unwrap_or_else(|| panic!("Steam 安装目录下子目录应继承 Steam 边界"));
+    assert_eq!(cb.owner, "app:steam");
+    assert_ne!(cb.category, CAT_GAME);
+    assert_ne!(
+        out.own(
+            "Program Files (x86)\\Steam\\steamapps\\common\\Steam Controller Configs\\config.vdf"
+        )
+        .category,
+        CAT_GAME
+    );
+}

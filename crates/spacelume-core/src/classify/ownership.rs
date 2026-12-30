@@ -994,7 +994,7 @@ pub(super) fn kind_for_ext(ext: &str) -> &'static str {
 }
 
 /// 分类器版本标识，供 `store`/`scan` 层引用。
-pub const CLASSIFIER_EDITION: &str = "local-8.2.0";
+pub const CLASSIFIER_EDITION: &str = "local-8.3.0";
 
 #[cfg(test)]
 mod tests;

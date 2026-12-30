@@ -283,3 +283,25 @@ pub(super) fn bundled_web_game(
     f.protect = true;
     true
 }
+
+/// Steam 游戏库 `steamapps\common` 下的游戏文件夹兜底：直接父路径以 `\steamapps\common`
+/// 结尾（调用方保证没有已登记根，且父级未被应用/游戏/共享边界挡住）→ 整树登记为独立
+/// 游戏（`local-game:<目录 key>`），不依赖 `appmanifest_*.acf` 或库声明。
+/// 入参：`f` 待判定目录；`parent` 父目录事实；`name` 目录名。
+pub(super) fn steam_common_game(f: &mut FolderFacts, parent: &FolderFacts, name: &str) -> bool {
+    if !ends_with_ci(&parent.path, "\\steamapps\\common") {
+        return false;
+    }
+    let b = identify(
+        f,
+        Kind::GAME,
+        &Info::clean(name, 256),
+        &format!("local-game:{}", f.key),
+        "游戏本体",
+        "Steam 游戏库 common 目录下的游戏文件夹，本地清单缺失时仍按游戏保留",
+        None,
+    );
+    f.boundary = Some(b);
+    f.protect = true;
+    true
+}

@@ -77,6 +77,13 @@ pub(super) enum CompanionAction {
         evidence: &'static str,
         require_installed: bool,
     },
+    /// 游戏库规则：转调 `link_game`，产出 `Kind::GAME` 并归属对应产品（不可用 `link_companion` 的 `APP`）。
+    Game {
+        product: &'static str,
+        role: &'static str,
+        evidence: &'static str,
+        require_installed: bool,
+    },
     /// 当前账户临时目录：`identify(Kind::SYSTEM, "system:temp", ...)` 并置 `protect = true`。
     Temp,
     /// 公共 `Package Cache`：`identify(Kind::SYSTEM, "system:package-cache", ...)` 并置 `protect = true`。
@@ -93,6 +100,21 @@ fn link_action(
     require_installed: bool,
 ) -> CompanionAction {
     CompanionAction::Link {
+        product,
+        role,
+        evidence,
+        require_installed,
+    }
+}
+
+/// 构造游戏库规则动作；入参语义同 [`link_action`]，执行时类别为 `Kind::GAME`。
+fn game_action(
+    product: &'static str,
+    role: &'static str,
+    evidence: &'static str,
+    require_installed: bool,
+) -> CompanionAction {
+    CompanionAction::Game {
         product,
         role,
         evidence,
@@ -147,6 +169,10 @@ pub(super) const RULES: &[fn(&CompanionFacts<'_>) -> Option<CompanionAction>] = 
     is_blender_app,
     is_asus_armoury_crate,
     is_rockstar_games_client,
+    is_ea_client_components,
+    is_netease_uu_data,
+    is_hikari_field_games,
+    is_qmt_trading_terminal,
 ];
 
 /// 匹配当前账户临时目录（`Temp` 且父目录为本地 AppData 或自身为 temp）；入参 `f` 为只读事实。
@@ -868,6 +894,75 @@ fn is_rockstar_games_client(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
             "客户端组件",
             "Rockstar Games 启动器与 Social Club 客户端组件目录，只读保护",
             true,
+        ));
+    }
+    None
+}
+
+/// 匹配 EA 客户端组件目录 `Electronic Arts`：父目录恰为 `areas.programs`（Program Files）、
+/// `Program Files (x86)`；其它位置同名目录不命中。已登记的 `EA Desktop\EA Desktop` 应用根
+/// 仍按已登记根保持应用本体。
+fn is_ea_client_components(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
+    if f.is("Electronic Arts")
+        && (paths::same(f.parent_path, &f.areas.programs) || f.parent_is("Program Files (x86)"))
+    {
+        return Some(link_action(
+            "EA app",
+            "客户端组件",
+            "EA 客户端（EA app）启动器组件与更新暂存目录，只读保护",
+            true,
+        ));
+    }
+    None
+}
+
+/// 匹配网易 UU 加速器应用数据目录 `UU`：父目录恰为 `Roaming\Netease` 或 `Local\Netease`
+/// （真实位置为 `AppData\Roaming\Netease\UU`）；其它位置的同名目录不命中。
+fn is_netease_uu_data(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
+    if !f.is("UU") {
+        return None;
+    }
+    let parent_ok = paths::same(f.parent_path, &paths::combine(&f.areas.roaming, "Netease"))
+        || paths::same(f.parent_path, &paths::combine(&f.areas.local, "Netease"));
+    if !parent_ok {
+        return None;
+    }
+    Some(link_action(
+        "UU加速器",
+        "应用数据",
+        "网易 UU 加速器应用数据与运行缓存目录，只读保护",
+        true,
+    ))
+}
+
+/// 匹配 Hikari Field 客户端游戏库目录 `HikariFieldGames`（任意父目录；真机位于 F 盘根）：
+/// 整树为客户端下载的视觉小说游戏资源，归 `Kind::GAME`，需要已安装 `HIKARI FIELD CLIENT`。
+fn is_hikari_field_games(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
+    if f.is("HikariFieldGames") {
+        return Some(game_action(
+            "HIKARI FIELD CLIENT",
+            "游戏库",
+            "Hikari Field 客户端游戏库目录（视觉小说游戏资源），只读保护",
+            true,
+        ));
+    }
+    None
+}
+
+/// 匹配 QMT 量化交易终端目录：目录名含 `QMT`（不区分大小写）且直接子目录同时存在
+/// `bin.x64`、`datadir`、`userdata`（QMT 程序、行情数据与用户配置的固定布局）；
+/// 名称不含 QMT 或缺任一结构目录的普通目录不命中。
+fn is_qmt_trading_terminal(f: &CompanionFacts<'_>) -> Option<CompanionAction> {
+    if contains_ci(f.name, "QMT")
+        && f.folder("bin.x64")
+        && f.folder("datadir")
+        && f.folder("userdata")
+    {
+        return Some(link_action(
+            "QMT 量化交易终端",
+            "应用本体",
+            "QMT 量化交易终端程序、公式、行情数据与用户配置目录，只读保护",
+            false,
         ));
     }
     None

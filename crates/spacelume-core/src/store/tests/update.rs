@@ -73,7 +73,7 @@ fn full_update_writes_snapshot_and_query_facade_data() {
     assert!(v.last_full > 0);
     assert_eq!(v.last_incremental, 0);
     assert_eq!(v.index_root, root);
-    assert!(v.rules_version.starts_with("local-8.2.0-0-"));
+    assert!(v.rules_version.starts_with("local-8.3.0-0-"));
     let fp = v.footprint.as_ref().expect("数据目录在卷内应统计自身占用");
     assert!(fp.at > 0);
     assert!(fp.main > 0, "spacelume.db 应记入 main, got {fp:?}");

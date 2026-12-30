@@ -201,6 +201,15 @@ impl LocalClassifier {
             self.companion_apps
                 .insert("Rockstar Games Launcher", rockstar);
         }
+        if let Some(ea) = unique_exact(&self.apps, &["EA app"]) {
+            self.companion_apps.insert("EA app", ea);
+        }
+        if let Some(uu) = unique_exact(&self.apps, &["UU加速器"]) {
+            self.companion_apps.insert("UU加速器", uu);
+        }
+        if let Some(hikari) = unique_exact(&self.apps, &["HIKARI FIELD CLIENT"]) {
+            self.companion_apps.insert("HIKARI FIELD CLIENT", hikari);
+        }
     }
 
     /// 构建通用 AppData 应用数据别名索引（`register_companions` 之后调用，锚点已登记）。
@@ -250,6 +259,40 @@ impl LocalClassifier {
             .map(|a| a.name.clone())
             .unwrap_or_else(|| product.to_owned());
         let b = identify(f, Kind::APP, &title, &owner, role, evidence, None);
+        f.boundary = Some(b);
+        f.protect = true;
+        true
+    }
+
+    /// 将当前目录登记为某产品的游戏库/游戏本体（`Kind::GAME`，始终置保护位）。
+    /// 与 [`Self::link_companion`] 相同：上层是其它应用边界时不抢归，`require_installed`
+    /// 为真且未找到已登记产品时不认；未安装时 owner 退回 `local-game:{product}`。
+    fn link_game(
+        &self,
+        f: &mut FolderFacts,
+        above: Option<&Ownership>,
+        product: &str,
+        role: &str,
+        evidence: &str,
+        require_installed: bool,
+    ) -> bool {
+        let app = self.companion_apps.get(product);
+        if require_installed && app.is_none() {
+            return false;
+        }
+        let owner = app
+            .map(|a| a.id.clone())
+            .unwrap_or_else(|| format!("local-game:{product}"));
+        if let Some(a) = above
+            && a.category == Kind::APP
+            && a.owner != owner
+        {
+            return false;
+        }
+        let title = app
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| product.to_owned());
+        let b = identify(f, Kind::GAME, &title, &owner, role, evidence, None);
         f.boundary = Some(b);
         f.protect = true;
         true
@@ -310,6 +353,12 @@ impl LocalClassifier {
                 evidence,
                 require_installed,
             } => self.link_companion(f, above, product, role, evidence, require_installed),
+            CompanionAction::Game {
+                product,
+                role,
+                evidence,
+                require_installed,
+            } => self.link_game(f, above, product, role, evidence, require_installed),
             CompanionAction::Temp => {
                 let b = identify(
                     f,

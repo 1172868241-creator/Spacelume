@@ -269,7 +269,8 @@ impl LocalClassifier {
 
     /// 平台启动器与游戏库规则的总编排：
     /// 阻断 → 启动器根 → 游戏库自身 → 独立客户端 → 父库成员/父边界闸门 →
-    /// 外置 Mod → Mod 整合包 → NW.js 打包游戏；各条规则见私有子模块 `detect_platform`。
+    /// Steam `steamapps\common` 游戏目录兜底 → 外置 Mod → Mod 整合包 → NW.js 打包游戏；
+    /// 各条规则见私有子模块 `detect_platform`。
     pub(super) fn detect_platform(
         &self,
         f: &mut FolderFacts,
@@ -299,6 +300,9 @@ impl LocalClassifier {
         }
         if detect_platform::parent_blocks_children(parent) {
             return false;
+        }
+        if detect_platform::steam_common_game(f, parent, &name) {
+            return true;
         }
         if self.external_mod(f, members) {
             return true;
