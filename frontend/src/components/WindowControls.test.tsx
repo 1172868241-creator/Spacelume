@@ -151,7 +151,9 @@ describe('WindowControls（无边框窗口控制）', () => {
     // 还原图标 = 前框 rect + 后框 path，共两段线框（两个重叠方框）。
     expect(restore.querySelectorAll('svg [stroke-width="1.4"]')).toHaveLength(2);
     expect(group.getAttribute('data-maximized')).toBe('true');
-    expect(root.dataset.windowMaximized).toBe('true');
+    await waitFor(() => {
+      expect(root.dataset.windowMaximized).toBe('true');
+    });
 
     // 还原后再次 resized：回到单个方框与 6px 边距状态。
     mocks.isMaximized.mockResolvedValueOnce(false);
@@ -161,7 +163,9 @@ describe('WindowControls（无边框窗口控制）', () => {
     const maximizeAgain = await screen.findByRole('button', { name: '最大化' });
     expect(maximizeAgain.querySelector('[data-icon="maximize"]')).not.toBeNull();
     expect(group.getAttribute('data-maximized')).toBe('false');
-    expect(root.dataset.windowMaximized).toBe('false');
+    await waitFor(() => {
+      expect(root.dataset.windowMaximized).toBe('false');
+    });
     expect(mocks.isMaximized.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
